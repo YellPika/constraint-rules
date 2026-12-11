@@ -1,3 +1,4 @@
+{-# LANGUAGE AllowAmbiguousTypes  #-}
 {-# LANGUAGE ConstraintKinds     #-}
 {-# LANGUAGE ImplicitParams      #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -38,7 +39,6 @@ addWarningMessage doc = do
 reportMessages ∷ Messages ⇒ TcPluginM ()
 reportMessages = do
   flags ← getDynFlags
-  unqual ← getPrintUnqualified flags
   let undup = foldr insert []
 
       pick (srcSpanStart → toRealSrcLoc → Just loc, _) msg
@@ -50,14 +50,13 @@ reportMessages = do
         | otherwise   = [msg, msg']
 
       insert msg [] = [msg]
-      insert msg@(spn, doc) (msg'@(spn', doc'):msgs)
-        | show (mkLongErrMsg flags spn unqual doc  empty) ==
-          show (mkLongErrMsg flags spn unqual doc' empty) = pick msg msg' ++ msgs
+      insert msg@(_, doc) (msg'@(spn', doc'):msgs)
+        | showSDoc flags doc == showSDoc flags doc' = pick msg msg' ++ msgs
         | otherwise = (spn', doc') : insert msg msgs
 
   (errs, warns) ← tcPluginIO (readIORef ?messages)
   mapM_ (uncurry addErrAt) (undup errs)
-  mapM_ (uncurry (addWarnAt NoReason)) (undup warns)
+  mapM_ (uncurry (addWarnAt WarningWithoutFlag)) (undup warns)
 
 type TraceKeys = (?traceKeys ∷ [FastString])
 

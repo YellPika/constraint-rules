@@ -27,18 +27,18 @@ plugin = defaultPlugin
   { tcPlugin = \_ → Just TcPlugin
     { tcPluginInit  = (,,) <$> findDefinitions <*> newCache <*> newMessages
     , tcPluginSolve = solve
+    , tcPluginRewrite = const emptyUFM
     , tcPluginStop  = \(_, _, Dict) → reportMessages
     }
   , pluginRecompile = purePlugin
   }
 
-solve ∷ (Dict Definitions, Dict Cache, Dict Messages) → [Ct] → [Ct] → [Ct] → TcPluginM TcPluginResult
-solve (Dict, Dict, Dict) givens deriveds wanteds = do
+solve ∷ (Dict Definitions, Dict Cache, Dict Messages) → EvBindsVar → [Ct] → [Ct] → TcPluginM TcPluginSolveResult
+solve (Dict, Dict, Dict) evBinds givens wanteds = do
   Dict ← return (findTraceKeys givens)
 
   trace @"Constraints" $
     hang (text "Givens:")   4 (ppr givens) $$
-    hang (text "Deriveds:") 4 (ppr deriveds) $$
     hang (text "Wanteds:")  4 (ppr wanteds)
 
   Dict ← return (findEqualities givens)
@@ -51,20 +51,20 @@ solve (Dict, Dict, Dict) givens deriveds wanteds = do
   (rules, givens'') ← findRules givens'
   trace @"Rules" (ppr rules)
 
-  case applyRules givens'' (deriveds ++ wanteds) rules of
-    []      → return (TcPluginOk [] [])
+  case applyRules evBinds givens'' wanteds rules of
+    []      → return (pluginOk [] [])
     apply:_ → apply
 
-applyRules ∷ (Definitions, Cached, Equalities, Messages, TraceKeys) ⇒ [Ct] → [Ct] → [Rule] → [TcPluginM TcPluginResult]
-applyRules givens wanteds rules = do
+applyRules ∷ (Definitions, Cached, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → [Rule] → [TcPluginM TcPluginSolveResult]
+applyRules evBinds givens wanteds rules = do
   rule@Rule {..} ← rules
-  apply ← applyRule givens wanteds rule
+  apply ← applyRule evBinds givens wanteds rule
   return do
     addUsedGREs (maybeToList ruleElt)
     apply
 
-applyRule ∷ (Definitions, Cached, Equalities, Messages, TraceKeys) ⇒ [Ct] → [Ct] → Rule → [TcPluginM TcPluginResult]
-applyRule _ wanteds rule@Rule { ruleGoal = IntroGoal template, .. } = do
+applyRule ∷ (Definitions, Cached, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → Rule → [TcPluginM TcPluginSolveResult]
+applyRule _ _ wanteds rule@Rule { ruleGoal = IntroGoal template, .. } = do
   ct       ← wanteds
   (coe, σ) ← runStateT (match template (equivClass (ctPred ct))) ruleArgs
   return do
@@ -79,9 +79,10 @@ applyRule _ wanteds rule@Rule { ruleGoal = IntroGoal template, .. } = do
           `mkApps`   map ctEvExpr evs
         DictTy [goal] = exprType ruleExpr
         openExpr = OpenDictExpr [Type goal, Type goal, ruleExpr]
-        castExpr = mkCast openExpr (mkSubCo (mkSymCo coe))
-    return (TcPluginOk [(EvExpr castExpr, ct)] (map mkNonCanonical evs))
-applyRule givens wanteds rule@Rule { ruleGoal = DerivGoal _, .. } = do
+    openEv ← openDictExpr openExpr
+    let castExpr = mkCast openEv (mkSubCo (mkSymCo coe))
+    return (pluginOk [(EvExpr castExpr, ct)] (map mkNonCanonical evs))
+applyRule evBinds givens wanteds rule@Rule { ruleGoal = DerivGoal _, .. } = do
   guard (null wanteds)
   (evs, σ) ← runStateT (matchAny ruleCts (map (\ct → (equivClass (ctPred ct), ctEvidence ct)) givens)) ruleArgs
   let ruleExpr = Var ruleDef
@@ -95,8 +96,10 @@ applyRule givens wanteds rule@Rule { ruleGoal = DerivGoal _, .. } = do
       hang (text "Applying Deriv") 4 (ppr rule) $$
       text "with" <+> ppr σ
     cachedExpr ← cached goal
-    emitGivens ruleLoc [openExpr, cachedExpr] wanteds
-applyRule givens wanteds rule@Rule { ruleGoal = SimplGoal lhs _, .. } = do
+    openEv ← openDictExpr openExpr
+    cachedEv ← openDictExpr cachedExpr
+    emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
+applyRule evBinds givens wanteds rule@Rule { ruleGoal = SimplGoal lhs _, .. } = do
   ct ← if null wanteds then givens else wanteds
   guard (not (isHoleCt ct))
 
@@ -114,7 +117,54 @@ applyRule givens wanteds rule@Rule { ruleGoal = SimplGoal lhs _, .. } = do
       hang (text "Applying Simpl") 4 (ppr rule) $$
       text "with" <+> ppr σ'
     cachedExpr ← cached goal
-    emitGivens ruleLoc [openExpr, cachedExpr] wanteds
+    cachedEv ← openDictExpr cachedExpr
+    case (null wanteds, getClassPredTys_maybe (ctPred ct)) of
+      (True, Just _) → do
+        let source = ctPred ct
+            lhs' = substTyAddInScope σ' lhs
+            rhs' = case ruleGoal rule of
+              SimplGoal _ rhs → substTyAddInScope σ' rhs
+              _               → lhs'
+            target = replaceType lhs' rhs' source
+        if eqType source target
+          then do
+            openEv ← openDictExpr openExpr
+            emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
+          else do
+            let coe = mkUnivCo (PluginProv "constraint-rules") Nominal source target
+                castExpr = mkCast (ctEvExpr (ctEvidence ct)) (mkSubCo coe)
+            forcedExpr ← forceDictExpr ruleExpr castExpr
+            ev ← newGiven evBinds (ctLoc ct) target forcedExpr
+            cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
+            return (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
+      _ → do
+        openEv ← openDictExpr openExpr
+        emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
+
+openDictExpr ∷ CoreExpr → TcPluginM CoreExpr
+openDictExpr dictExpr = do
+  let (_, [goal]) = splitTyConApp (exprType dictExpr)
+  evidence ← (`mkLocalId` goal) <$> newName (mkVarOcc "dict")
+  let (dictTyCon, _) = splitTyConApp (exprType dictExpr)
+      [dictDataCon] = tyConDataCons dictTyCon
+  return (mkSingleAltCase dictExpr (mkWildValBinder (exprType dictExpr))
+            (DataAlt dictDataCon) [evidence] (Var evidence))
+
+forceDictExpr ∷ CoreExpr → CoreExpr → TcPluginM CoreExpr
+forceDictExpr dictExpr resultExpr = do
+  let (_, [goal]) = splitTyConApp (exprType dictExpr)
+      (dictTyCon, _) = splitTyConApp (exprType dictExpr)
+      [dictDataCon] = tyConDataCons dictTyCon
+  evidence ← (`mkLocalId` goal) <$> newName (mkVarOcc "dict")
+  return (mkSingleAltCase dictExpr (mkWildValBinder (exprType dictExpr))
+            (DataAlt dictDataCon) [evidence] resultExpr)
+
+replaceType ∷ Type → Type → Type → Type
+replaceType lhs rhs ty
+  | eqType lhs ty = rhs
+  | Just (tc, tys) ← splitTyConApp_maybe ty = mkTyConApp tc (map (replaceType lhs rhs) tys)
+  | Just (f, x) ← splitAppTy_maybe ty = mkAppTy (replaceType lhs rhs f) (replaceType lhs rhs x)
+  | otherwise = ty
 
 instantiate ∷ TCvSubst → [Var] → TcPluginM TCvSubst
 instantiate σ [] = return σ
@@ -133,11 +183,11 @@ children = \t → t : go t where
   go (splitCastTy_maybe   → Just (t, _))  = children t
   go _                                    = []
 
-emitGivens ∷ (Messages, TraceKeys) ⇒ CtLoc → [EvExpr] → [Ct] → TcPluginM TcPluginResult
-emitGivens loc givens [] = do
-  evs ← mapM (\e → newGiven loc (exprType e) e) givens
-  return (TcPluginOk [] (map mkNonCanonical evs))
-emitGivens loc givens wanteds = do
+emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → [Ct] → TcPluginM TcPluginSolveResult
+emitGivens evBinds loc givens [] = do
+  evs ← mapM (\e → newGiven evBinds loc (exprType e) e) givens
+  return (pluginOk [] (map mkNonCanonical evs))
+emitGivens _ loc givens wanteds = do
   let remap (EqPrimTy [x, y, z, w]) = HEqTy [x, y, z, w]
       remap t                       = t
       unmap (EqPrimTy tys) e = Var (classSCSelId heqClass 0) `mkTyApps` tys `mkApps` [e]
@@ -162,4 +212,11 @@ emitGivens loc givens wanteds = do
     hang (text "Adding")    4 (ppr ev) $$
     hang (text "Replacing") 4 (ppr (map (\e → ppr e <+> text "∷" <+> ppr (exprType e)) evs))
 
-  return (TcPluginOk (zip (map EvExpr evs) wanteds) [mkNonCanonical ev])
+  return (pluginOk (zip (map EvExpr evs) wanteds) [mkNonCanonical ev])
+
+pluginOk ∷ [(EvTerm, Ct)] → [Ct] → TcPluginSolveResult
+pluginOk solved newCts = TcPluginSolveResult
+  { tcPluginInsolubleCts = []
+  , tcPluginSolvedCts = solved
+  , tcPluginNewCts = newCts
+  }

@@ -28,12 +28,12 @@ import GHC.TypeLits         (Symbol)
 data RuleUsage = Intro | Deriv | Simpl
   deriving (Data, Eq, Ord, Show)
 
-instance Outputable RuleUsage where
-  ppr = text . show
-
-data RuleArg  = ∀a. RuleArg a
+data RuleArg = ∀a. RuleArg a
 data RuleName = RuleName Symbol Symbol
 data RuleSpec = RuleSpec RuleName [RuleArg]
+
+instance Outputable RuleUsage where
+  ppr = text . show
 
 close [d|
   class     Use    (ruleUsage ∷ RuleUsage) (ruleSpec ∷ RuleSpec)

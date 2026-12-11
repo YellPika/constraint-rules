@@ -122,8 +122,9 @@ match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template
     Just t  → maybe empty return (goal `containsCo` t)
     Nothing → do
       let (t, coe) = head (flatten goal)
-      put (extendTvSubstAndInScope σ x t)
-      _ ← match (varType x) goalKind
+          σ' = extendTvSubstAndInScope σ x t
+      put σ'
+      _ ← match (substTyAddInScope σ' (varType x)) goalKind
       return coe
 match template (EquivClass goal _) = asum (fmap go goal) where
   go (EApp t' u', coe) | Just (t, u) ← splitAppTy_maybe template = do

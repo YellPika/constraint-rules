@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               constraint-rules
-version:            0.1
+version:            0.2.0.0
 synopsis:           Extend the type checker with user-defined rules
 -- description:
 homepage:           https://github.com/YellPika/constraint-rules
@@ -19,6 +19,7 @@ library
                     Data.Constraint.Rule.Nat,
                     Data.Constraint.Rule.Plugin,
                     Data.Constraint.Rule.Plugin.Runtime,
+                    Data.Constraint.Rule.Trace,
                     Data.Constraint.Rule.Symbol,
                     Data.Constraint.Rule.TH
   other-modules:    Data.Constraint.Rule.Plugin.Cache,
@@ -28,48 +29,16 @@ library
                     Data.Constraint.Rule.Plugin.Prelude,
                     Data.Constraint.Rule.Plugin.Rule
   -- other-extensions:
-  build-depends:    base               >=4.14 && <4.17,
-                    closed-classes     >=0.1  && <0.2,
+  build-depends:    base               >=4.20 && <4.21,
+                    closed-classes     >=0.2  && <0.3,
                     constraints        >=0.13 && <0.15,
-                    ghc                >=8.10 && <9.3,
-                    ghc-definitions-th >=0.1  && <0.2,
-                    template-haskell   >=2.16 && <2.19,
-                    transformers       >=0.5  && <0.6,
+                    ghc                >=9.10.3 && <9.11,
+                    ghc-definitions-th >=0.2  && <0.3,
+                    template-haskell   >=2.22 && <2.23,
+                    transformers       >=0.5  && <0.7,
   hs-source-dirs:   src
   default-language: Haskell2010
   ghc-options:      -Wall
-
-  if impl(ghc >= 9.0) && impl(ghc < 9.2)
-    mixins:
-      ghc ( GHC.Core.Type as GHC.Types.TyThing ),
-      ghc
-
-  if impl(ghc < 9.0)
-    mixins:
-      ghc ( Class      as GHC.Core.Class
-          , Constraint as GHC.Tc.Types.Constraint
-          , CoreSyn    as GHC.Core
-          , ErrUtils   as GHC.Utils.Error
-          , GhcPlugins as GHC.Plugins
-          , LoadIface  as GHC.Iface.Load
-          , Maybes     as GHC.Data.Maybe
-          , OccName    as GHC.Types.Name.Occurence
-          , Pair       as GHC.Data.Pair
-          , Predicate  as GHC.Core.Predicate
-          , RnEnv      as GHC.Rename.Env
-          , TcEnv      as GHC.Tc.Utils.Env
-          , TcEvidence as GHC.Tc.Types.Evidence
-          , TcOrigin   as GHC.Tc.Types.Origin
-          , TcPluginM  as GHC.Tc.Plugin
-          , TcRnMonad  as GHC.Tc.Utils.Monad
-          , TcRnTypes  as GHC.Tc.Types
-          , TcType     as GHC.Tc.Utils.TcType
-          , TyCon      as GHC.Core.TyCon
-          , Type       as GHC.Core.Type
-          , Type       as GHC.Types.TyThing
-          , TysPrim    as GHC.Builtin.Types.Prim
-          , TysWiredIn as GHC.Builtin.Types
-          )
 
 test-suite test
   type:               exitcode-stdio-1.0
@@ -79,11 +48,11 @@ test-suite test
                       Test.SimplDefs,
                       Test.SimplSpec,
                       Test.Util
-  build-depends:      base        >=4.14 && <4.17,
+  build-depends:      base        >=4.20 && <4.21,
                       constraints >=0.13 && <0.15,
-                      hspec       >=2.8  && <2.9,
+                      hspec       >=2.8  && <2.12,
                       constraint-rules
-  build-tool-depends: hspec-discover:hspec-discover >=2.8 && <2.9
+  build-tool-depends: hspec-discover:hspec-discover >=2.8 && <2.12
   hs-source-dirs:     test
   default-language:   Haskell2010
   ghc-options:        -Wall

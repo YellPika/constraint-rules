@@ -1,5 +1,6 @@
 {-# LANGUAGE BlockArguments   #-}
 {-# LANGUAGE DataKinds        #-}
+{-# LANGUAGE GADTs            #-}
 {-# LANGUAGE TemplateHaskell  #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeFamilies     #-}
@@ -9,6 +10,7 @@ module Test.SimplSpec where
 
 import Control.Exception      (evaluate)
 import Control.Exception.Base (TypeError)
+import Data.Constraint        (Dict (..))
 import Test.Hspec             (Spec, describe, it, shouldBe, shouldThrow)
 import Test.Util              (BadProof, exc)
 
@@ -70,4 +72,4 @@ spec = do
 
   describe "kinds" do
     it "fails unless kinds are matched properly" do
-      kinds `shouldBe` ()
+      (case kinds of Dict → ()) `shouldBe` ()

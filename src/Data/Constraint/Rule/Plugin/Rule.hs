@@ -116,7 +116,7 @@ findDefaultRules = do
 
   (gblEnv, _) ← getEnvs
 
-  let elts   = filter (not . isLocalGRE) (concat (occEnvElts (tcg_rdr_env gblEnv)))
+  let elts   = filter (not . isLocalGRE) (occEnvElts (tcg_rdr_env gblEnv))
       named  = map (\elt → (elt, grePrintableName elt)) elts
       annotd = concatMap (\(elt, name) → (,,) elt name <$> getAnns name) named
   trace @"Annotations" (ppr annotd)
@@ -181,7 +181,7 @@ lookupVar name = do
 
 lookupName ∷ Messages ⇒ FastString → FastString → TcPluginM (Maybe Name)
 lookupName mdName occ = do
-  result ← findImportedModule (mkModuleNameFS mdName) Nothing
+  result ← findImportedModule (mkModuleNameFS mdName) NoPkgQual
   case result of
     Found _ md → Just <$> lookupOrig md (mkVarOccFS occ)
     FoundMultiple _ → do

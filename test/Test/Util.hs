@@ -1,5 +1,7 @@
 {-# LANGUAGE DeriveAnyClass      #-}
+{-# LANGUAGE PolyKinds           #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeOperators       #-}
 {-# LANGUAGE UnicodeSyntax       #-}
 
 module Test.Util where

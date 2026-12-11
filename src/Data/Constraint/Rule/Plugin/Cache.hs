@@ -38,7 +38,7 @@ indexType i = tcPluginIO do
 cached ∷ (Definitions, Cache) ⇒ Type → TcPluginM EvExpr
 cached t = do
   i ← typeIndex t
-  return (CachedExpr [Type (CachedTy [NumLitTy i])])
+  return (CachedExpr [Type (NumLitTy i)])
 
 type Cached = (Cache, ?cached ∷ [Type])
 
