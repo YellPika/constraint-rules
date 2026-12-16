@@ -1,0 +1,6 @@
+# Custom style rules for this project.
+- warning: {name: Use pure instead of return, lhs: return, rhs: pure}
+- warning: {name: Use traverse instead of mapM, lhs: mapM, rhs: traverse}
+- warning: {name: Use traverse_ instead of mapM_, lhs: mapM_, rhs: traverse_}
+- functions:
+  - {name: fromJust, within: []}

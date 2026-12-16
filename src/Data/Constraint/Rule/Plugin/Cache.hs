@@ -19,26 +19,26 @@ newCache ∷ TcPluginM (Dict Cache)
 newCache = tcPluginIO do
   ref ← newIORef []
   let ?cache = ref
-  return Dict
+  pure Dict
 
 typeIndex ∷ Cache ⇒ Type → TcPluginM Integer
 typeIndex t = tcPluginIO do
   cache ← readIORef ?cache
   case findIndex (eqType t) cache of
-    Just i  → return (fromIntegral i)
+    Just i  → pure (fromIntegral i)
     Nothing → do
       writeIORef ?cache (cache ++ [t])
-      return (fromIntegral (length cache))
+      pure (fromIntegral (length cache))
 
 indexType ∷ Cache ⇒ Integer → TcPluginM Type
 indexType i = tcPluginIO do
   cache ← readIORef ?cache
-  return (cache !! fromIntegral i)
+  pure (cache !! fromIntegral i)
 
 cached ∷ (Definitions, Cache) ⇒ Type → TcPluginM EvExpr
 cached t = do
   i ← typeIndex t
-  return (CachedExpr [Type (NumLitTy i)])
+  pure (CachedExpr [Type (NumLitTy i)])
 
 type Cached = (Cache, ?cached ∷ [Type])
 
@@ -47,11 +47,11 @@ isCached t = any (eqType t) ?cached
 
 findCached ∷ (Cache, Definitions) ⇒ [Ct] → TcPluginM (Dict Cached, [Ct])
 findCached = fmap (\(tys, cts) → let ?cached = tys in (Dict, cts)) . go where
-  go [] = return ([], [])
+  go [] = pure ([], [])
   go ((ctPred → CachedTy [NumLitTy i]) : cts) = do
     t ← indexType i
     (ts, cts') ← go cts
-    return (t:ts, cts')
+    pure (t:ts, cts')
   go (ct:cts) = do
     (ts, cts') ← go cts
-    return (ts, ct:cts')
+    pure (ts, ct:cts')

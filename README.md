@@ -33,7 +33,7 @@ Three types of rules are supported:
   mySimplRule = ...
   ```
 
-  Whenever the constraints `C₁, ..., Cₙ` appear as given constraints and the pattern `P` appears in a given _or_ wanted constraint, the constraint `P ~ Q` is added to the set of given constraints.
+  Any type variables appearing in `Q` must also appear in `P` or in at least one of `C₁, ..., Cₙ`. Whenever the constraints `C₁, ..., Cₙ` appear as given constraints and the pattern `P` appears in a wanted constraint, or in a given constraint that is not a class constraint, the constraint `P ~ Q` is added to the set of given constraints. If `P` appears in a given class constraint and there are no pending wanted constraints, the plugin instead replaces that given constraint with the corresponding constraint containing `Q`.
 
 ## Usage
 
@@ -97,11 +97,12 @@ plusNat ∷ (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m + n))
 plusNat = Dict
 ```
 
-If you would like to prevent a rule from being applied by default, you must introduce a `NoIntro` constraint into the context of the expression being type checked:
+If you would like to prevent a rule from being applied by default, you must introduce a `NoIntro` constraint into the context of the expression being type checked. Explicitly requested rules are still applied:
 
 ```haskell
 import MyRules (plusNat)
-import Data.Constraint.Rule (Ignore)
+import Data.Constraint.Rule (NoIntro)
+import Data.Constraint.Rule.TH (ref)
 
 example ∷ (NoIntro $(ref 'plusNat), KnownNat n) ⇒ Dict (KnownNat (5 + n))
 example = Dict -- Unsatisfied `KnownNat (5 + n)` constraint.
@@ -112,10 +113,13 @@ This can also be achieved using the `ignoreIntro` function:
 ```haskell
 import MyRules (plusNat)
 import Data.Constraint.Rule (ignoreIntro)
+import Data.Constraint.Rule.TH (ref)
 
 example ∷ KnownNat n ⇒ Dict (KnownNat (5 + n))
 example = ignoreIntro $(ref 'plusNat) Dict -- Unsatisfied `KnownNat (5 + n)` constraint.
 ```
+
+`Use` and `Ignore` constraints have universal instances, so GHC may warn about simplifiable class constraints under `-Wall`. Add `{-# OPTIONS_GHC -Wno-simplifiable-class-constraints #-}` to silence that warning if necessary.
 
 ## Use Cases
 
@@ -129,7 +133,7 @@ plusCommutes ∷ Dict ((x + y) ~ (y + x))
 plusCommutes = ...
 ```
 
-Unlike the [typelevel-rewrite-rules](https://hackage.haskell.org/package/typelevel-rewrite-rules) package, simplification rules do not modify any existing constraints and merely add additional equality constraints to the context. For example, if we want to solve the constraint `x + 5 ~ y`, the plugin will generate the constraints `x + 5 ~ 5 + x` and `5 + x ~ x + 5` and then stop (instead of endlessly rewriting `x + 5 → 5 + x → x + 5 → ...`). Thus this plugin terminates in many cases where `typelevel-rewrite-rules` won't.
+Unlike the [typelevel-rewrite-rules](https://hackage.haskell.org/package/typelevel-rewrite-rules) package, simplification rules do not repeatedly rewrite existing constraints; they add equality constraints to the context, and directly replace a given class constraint whose type contains the rewritten pattern when there are no pending wanted constraints. For example, if we want to solve the constraint `x + 5 ~ y`, the plugin will generate the constraints `x + 5 ~ 5 + x` and `5 + x ~ x + 5` and then stop (instead of endlessly rewriting `x + 5 → 5 + x → x + 5 → ...`). Thus this plugin terminates in many cases where `typelevel-rewrite-rules` won't.
 
 Note that a full set of rules for associativity and commutativity might cause a blowup in the number of given constraints, so this approach should only be used for small problems. For a more robust solution, see the [ghc-typelits-natnormalise](https://hackage.haskell.org/package/ghc-typelits-natnormalise) package.
 

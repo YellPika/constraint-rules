@@ -8,7 +8,7 @@
 {-# LANGUAGE TypeOperators     #-}
 {-# LANGUAGE UnicodeSyntax     #-}
 
-module Data.Constraint.Rule.TH (Rule (..), Spec (spec)) where
+module Data.Constraint.Rule.TH (Rule (..), Spec (spec), ref) where
 
 import Data.Class.Closed.TH       (close)
 import Data.Constraint.Rule       (RuleArg (..), RuleName (..), RuleSpec (..))
@@ -44,9 +44,16 @@ close [d|
     specHelper name args arg = specHelper name (arg:args)
  |]
 
+-- | Refers to the name of a rule, for use with NoIntro, NoDeriv, and NoSimpl.
+--
+-- For example, @ignoreIntro $(ref 'plusNat) Dict@ suppresses the default
+-- @Intro@ rule named @plusNat@.
+ref ∷ Name → Q Type
+ref (Name (OccName name) (NameG VarName _ (ModName md))) = [t| 'RuleName $(litT (strTyLit md)) $(litT (strTyLit name)) |]
+ref _ = error "ref: Expected top-level function name"
+
 ruleType ∷ Name → Q Type
-ruleType (Name (OccName name) (NameG VarName _ (ModName md))) = [t| 'RuleName $(litT (strTyLit md)) $(litT (strTyLit name)) |]
-ruleType _ = error "rule: Expected top-level function name"
+ruleType = ref
 
 ruleExp ∷ Name → Q Exp
 ruleExp name = [e| Proxy @($(rule name)) |]

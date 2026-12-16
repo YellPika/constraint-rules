@@ -21,5 +21,4 @@ cached = unsafeCoerce (Dict ∷ Dict (() ~ ()))
 
 {-# INLINE unsafeOpenDict #-}
 unsafeOpenDict ∷ ∀ (a ∷ Constraint) (b ∷ Constraint). Dict a → Dict b
-unsafeOpenDict d = case d of
-  Dict → unsafeCoerce (Dict @a) ∷ Dict b
+unsafeOpenDict Dict = unsafeCoerce (Dict @a) ∷ Dict b

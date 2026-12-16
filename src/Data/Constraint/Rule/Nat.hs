@@ -57,14 +57,14 @@ ifNat = unsafeCoerce (Dict ∷ Dict (a ~ a))
 
 {-# ANN lessEqualNat Intro #-}
 lessEqualNat ∷ ∀m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownBool (m <=? n))
-lessEqualNat =
-  if natVal @m Proxy <= natVal @n Proxy
-  then unsafeCoerce (evidence IsTrue)
-  else unsafeCoerce (evidence IsFalse)
+lessEqualNat = knownBool (natVal @m Proxy <= natVal @n Proxy)
 
 {-# ANN equalNat Intro #-}
 equalNat ∷ ∀m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownBool (m == n))
-equalNat =
-  if natVal @m Proxy == natVal @n Proxy
+equalNat = knownBool (natVal @m Proxy == natVal @n Proxy)
+
+knownBool ∷ ∀b. Bool → Dict (KnownBool b)
+knownBool b =
+  if b
   then unsafeCoerce (evidence IsTrue)
   else unsafeCoerce (evidence IsFalse)

@@ -14,6 +14,7 @@ import Data.Constraint.Rule.Trace
 
 import Data.Bifunctor  (first, second)
 import Data.Constraint (Dict (..))
+import Data.Foldable   (traverse_)
 import Data.IORef      (IORef, modifyIORef', newIORef, readIORef)
 import Data.Proxy      (Proxy (..))
 import GHC.TypeLits    (KnownSymbol, symbolVal)
@@ -24,16 +25,24 @@ newMessages ∷ TcPluginM (Dict Messages)
 newMessages = do
   ref ← tcPluginIO (newIORef ([], []))
   let ?messages = ref
-  return Dict
+  pure Dict
 
 addErrorMessage ∷ Messages ⇒ SDoc → TcPluginM ()
 addErrorMessage doc = do
   spn ← getSrcSpanM
+  addErrorMessageAt spn doc
+
+addErrorMessageAt ∷ Messages ⇒ SrcSpan → SDoc → TcPluginM ()
+addErrorMessageAt spn doc =
   tcPluginIO (modifyIORef' ?messages (first ((spn, doc):)))
 
 addWarningMessage ∷ Messages ⇒ SDoc → TcPluginM ()
 addWarningMessage doc = do
   spn ← getSrcSpanM
+  addWarningMessageAt spn doc
+
+addWarningMessageAt ∷ Messages ⇒ SrcSpan → SDoc → TcPluginM ()
+addWarningMessageAt spn doc =
   tcPluginIO (modifyIORef' ?messages (second ((spn, doc):)))
 
 reportMessages ∷ Messages ⇒ TcPluginM ()
@@ -41,13 +50,14 @@ reportMessages = do
   flags ← getDynFlags
   let undup = foldr insert []
 
-      pick (srcSpanStart → toRealSrcLoc → Just loc, _) msg
-        | srcLocLine loc == 1 && srcLocCol loc == 1 = [msg]
-      pick msg (srcSpanStart → toRealSrcLoc → Just loc, _)
-        | srcLocLine loc == 1 && srcLocCol loc == 1 = [msg]
+      atStart (srcSpanStart → toRealSrcLoc → Just loc) =
+        srcLocLine loc == 1 && srcLocCol loc == 1
+      atStart _ = False
+
       pick msg@(loc, _) msg'@(loc', _)
-        | loc == loc' = [msg]
-        | otherwise   = [msg, msg']
+        | atStart loc || atStart loc' = [msg]
+        | loc == loc'                 = [msg]
+        | otherwise                   = [msg, msg']
 
       insert msg [] = [msg]
       insert msg@(_, doc) (msg'@(spn', doc'):msgs)
@@ -55,19 +65,20 @@ reportMessages = do
         | otherwise = (spn', doc') : insert msg msgs
 
   (errs, warns) ← tcPluginIO (readIORef ?messages)
-  mapM_ (uncurry addErrAt) (undup errs)
-  mapM_ (uncurry (addWarnAt WarningWithoutFlag)) (undup warns)
+  traverse_ (uncurry addErrAt) (undup errs)
+  traverse_ (uncurry (addWarnAt WarningWithoutFlag)) (undup warns)
 
-type TraceKeys = (?traceKeys ∷ [FastString])
+type TraceKeys = (?traceKeys ∷ [(FastString, SrcSpan)])
 
 findTraceKeys ∷ Definitions ⇒ [Ct] → Dict TraceKeys
 findTraceKeys cts = let ?traceKeys = go cts in Dict where
-  go []                                       = []
-  go ((ctPred → TraceTy [StrLitTy key]) : xs) = key : go xs
-  go (_ : xs)                                 = go xs
+  go [] = []
+  go (ct:cts') = case ctPred ct of
+    TraceTy [StrLitTy key] → (key, toSrcSpan (ctLocSpan (ctLoc ct))) : go cts'
+    _                      → go cts'
 
 trace ∷ ∀key. (KnownSymbol key, TraceKey key, Messages, TraceKeys) ⇒ SDoc → TcPluginM ()
-trace doc
-  | key `elem` ?traceKeys = addWarningMessage doc
-  | otherwise             = return ()
-  where key = fsLit (symbolVal (Proxy @key))
+trace doc = case lookup traceKey ?traceKeys of
+  Just spn → addWarningMessageAt spn doc
+  Nothing  → pure ()
+  where traceKey = fsLit (symbolVal (Proxy @key))

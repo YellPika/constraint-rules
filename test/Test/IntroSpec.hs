@@ -1,6 +1,5 @@
 {-# LANGUAGE BlockArguments   #-}
 {-# LANGUAGE DataKinds        #-}
-{-# LANGUAGE TemplateHaskell  #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeFamilies     #-}
 {-# LANGUAGE UnicodeSyntax    #-}
@@ -12,6 +11,7 @@ import Control.Exception.Base (TypeError)
 import Test.Hspec             (Spec, describe, it, shouldBe, shouldThrow)
 import Test.Util              (BadProof, exc)
 
+import Test.IgnoreDefs (ignored)
 import Test.IntroDefs
 
 spec ∷ Spec
@@ -27,6 +27,14 @@ spec = do
   describe "test₃" do
     it "solves KnownNat (10 + 5) with plusNat" do
       test₃ @10 `shouldBe` 15
+
+  describe "test₄" do
+    it "still applies explicitly requested rules despite NoIntro" do
+      test₄ @10 `shouldBe` 15
+
+  describe "NoIntro with default rule" do
+    it "should not type check" do
+      evaluate (ignored @10) `shouldThrow` exc @TypeError
 
   describe "nested₁" do
     it "should not type check" do

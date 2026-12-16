@@ -2,6 +2,7 @@
 {-# OPTIONS_GHC -Wno-deferred-type-errors            #-}
 {-# OPTIONS_GHC -fplugin=Data.Constraint.Rule.Plugin #-}
 {-# OPTIONS_GHC -dcore-lint                          #-}
+{-# OPTIONS_GHC -Wno-simplifiable-class-constraints  #-}
 -- {-# OPTIONS_GHC -ddump-tc-trace -ddump-to-file       #-}
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE DataKinds           #-}
@@ -17,8 +18,8 @@ module Test.IntroDefs where
 
 import Data.Constraint         (Dict (..), HasDict (..))
 import Data.Constraint.Nat     (plusNat, timesNat)
-import Data.Constraint.Rule    (withIntro)
-import Data.Constraint.Rule.TH (spec)
+import Data.Constraint.Rule    (NoIntro, RuleUsage (..), withIntro)
+import Data.Constraint.Rule.TH (ref, spec)
 import Data.Proxy              (Proxy (Proxy))
 import GHC.TypeNats            (KnownNat, natVal, type (*), type (+))
 import Numeric.Natural         (Natural)
@@ -27,6 +28,7 @@ import Test.Util               (badProof)
 proof₁ ∷ (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m + n))
 proof₁ = badProof
 
+{-# ANN proof₂ Intro #-}
 proof₂ ∷ ∀m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m + n))
 proof₂ = evidence (plusNat @m @n)
 
@@ -41,6 +43,12 @@ test₂ = withIntro $(spec 'proof₁) (natVal (Proxy @(x + 5)))
 
 test₃ ∷ ∀x. KnownNat x ⇒ Natural
 test₃ = withIntro $(spec 'proof₂) (natVal (Proxy @(x + 5)))
+
+type Proof₂ = $(ref 'proof₂)
+{-# ANN type Proof₂ "HLint: ignore Redundant bracket" #-}
+
+test₄ ∷ ∀x. (KnownNat x, NoIntro Proof₂) ⇒ Natural
+test₄ = withIntro $(spec 'proof₂) (natVal (Proxy @(x + 5)))
 
 nested₁ ∷ ∀x y. (KnownNat x, KnownNat y) ⇒ Natural
 nested₁ = natVal (Proxy @(x + y + 5))

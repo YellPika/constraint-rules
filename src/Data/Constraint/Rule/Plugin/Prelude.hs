@@ -14,13 +14,11 @@ module Data.Constraint.Rule.Plugin.Prelude (
   grePrintableName,
   occEnvElts,
   TCvSubst,
-  isHoleCt,
   mkInvisFunTys,
   mkLocalId,
   mkWildValBinder,
   newName,
   newWanted,
-  setSrcSpan,
   splitFunTy_maybe,
   tcSplitForAllTys,
   toRealSrcLoc,
@@ -43,8 +41,8 @@ import GHC.Plugins as GHC (AltCon (..), AnnTarget (..), Coercion, DynFlags,
                            mkSingleAltCase, mkSubCo, mkSymCo, mkTransCo,
                            mkTvSubstPrs, mkTyApps, mkTyConApp, mkTyConAppCo,
                            mkTyVarTy, mkVarOcc, mkVarOccFS, prepareAnnotations,
-                           promotedConsDataCon, promotedNilDataCon, purePlugin,
-                           quotes, showSDocForUser, splitAppTy_maybe,
+                           nameSrcSpan, promotedConsDataCon, promotedNilDataCon,
+                           purePlugin, quotes, showSDocForUser, splitAppTy_maybe,
                            splitCastTy_maybe, splitTyConApp,
                            splitTyConApp_maybe, srcLocCol, srcLocLine,
                            srcSpanStart, substTyAddInScope, text, tyConDataCons,
@@ -63,7 +61,8 @@ import GHC.Tc.Types.Constraint as GHC (Ct, CtEvidence (..), CtLoc,
 
 import GHC.Tc.Utils.Monad as GHC (TcGblEnv (..), TcPlugin (..),
                                   TcTyThing (..),
-                                  mapMaybeM, runTcPluginM)
+                                  addMessages, getNamePprCtx,
+                                  mapMaybeM)
 
 import GHC.Builtin.Types.Prim as GHC (eqPrimTyCon)
 import GHC.Core.Class         as GHC (classSCSelId)
@@ -85,13 +84,15 @@ import GHC.Types.PkgQual       as GHC (PkgQual (..))
 import GHC.Core.TyCo.Compare as GHC (eqType)
 import GHC.Core.TyCo.Subst   as GHC (Subst, emptySubst)
 import GHC.Tc.Types          as GHC (TcPluginSolveResult (..))
-import GHC.Types.Error       as GHC (DiagnosticReason (..))
 import GHC.Types.Name.Reader as GHC (GlobalRdrEnv, globalRdrEnvElts)
 import GHC.Types.Unique.FM  as GHC (emptyUFM)
 import GHC.Driver.Ppr        as GHC (showSDoc)
 import GHC.Types.Error       as GHC (Diagnostic (..), DiagnosticOpts,
+                                     DiagnosticReason (..),
                                      HasDefaultDiagnosticOpts (..),
-                                     UnknownDiagnostic (..), mkDecorated)
+                                     MsgEnvelope (..), ResolvedDiagnosticReason (..),
+                                     Severity (..), UnknownDiagnostic (..),
+                                     mkDecorated, singleMessage)
 import GHC.Tc.Errors.Types   as GHC (TcRnMessage (..))
 
 import qualified GHC.Plugins         as GHC.Internal hiding
@@ -136,8 +137,16 @@ addUsedGREs xs = unsafeTcPluginTcM
   (GHC.Internal.addUsedGREs GHC.NoDeprecationWarnings xs)
 
 addWarnAt ∷ WarnReason → SrcSpan → SDoc → TcPluginM ()
-addWarnAt rsn spn msg = unsafeTcPluginTcM
-  (GHC.Internal.addErrAt spn (pluginDiagnostic rsn msg))
+addWarnAt rsn spn msg = unsafeTcPluginTcM (do
+  ctx ← getNamePprCtx
+  GHC.Internal.addMessages . singleMessage $
+    MsgEnvelope
+      { errMsgSpan = spn
+      , errMsgContext = ctx
+      , errMsgDiagnostic = pluginDiagnostic rsn msg
+      , errMsgSeverity = SevWarning
+      , errMsgReason = ResolvedDiagnosticReason rsn
+      })
 
 getCtLocM ∷ CtOrigin → Maybe TypeOrKind → TcPluginM CtLoc
 getCtLocM x y = unsafeTcPluginTcM (GHC.Internal.getCtLocM x y)
@@ -150,9 +159,6 @@ getSrcSpanM = unsafeTcPluginTcM GHC.Internal.getSrcSpanM
 
 grePrintableName ∷ GlobalRdrElt → Name
 grePrintableName = GHC.Internal.gre_name
-
-isHoleCt ∷ Ct → Bool
-isHoleCt _ = False
 
 mkInvisFunTys ∷ [Type] → Type → Type
 mkInvisFunTys = GHC.Internal.mkInvisFunTys
@@ -168,10 +174,6 @@ newName x = unsafeTcPluginTcM (GHC.Internal.newName x)
 
 newWanted ∷ CtLoc → Type → TcPluginM CtEvidence
 newWanted loc ty = (\ev → ev { ctev_loc = loc }) <$> GHC.Internal.newWanted loc ty
-
-setSrcSpan ∷ SrcSpan → TcPluginM a → TcPluginM a
-setSrcSpan spn m = unsafeTcPluginTcM
-  (GHC.Internal.setSrcSpan spn (runTcPluginM m))
 
 {-# ANN splitFunTy_maybe "HLint: ignore Use camelCase" #-}
 splitFunTy_maybe ∷ Type → Maybe (Type, Type)
