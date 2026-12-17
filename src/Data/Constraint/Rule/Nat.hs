@@ -14,11 +14,12 @@ import Data.Constraint (Dict (..), evidence)
 import Data.Constraint.Nat (Gcd, Lcm)
 import qualified Data.Constraint.Nat as Nat
 import Data.Constraint.Rule (RuleUsage (..))
-import Data.Constraint.Rule.Bool (IsBool (..), KnownBool)
+import Data.Constraint.Rule.Bool (KnownBool, KnownOrdering (..))
 import Data.Proxy (Proxy (..))
 import Data.Type.Bool (If)
 import Data.Type.Equality (type (==))
 import GHC.TypeNats (
+  CmpNat,
   Div,
   KnownNat,
   Mod,
@@ -27,7 +28,6 @@ import GHC.TypeNats (
   type (+),
   type (-),
   type (<=),
-  type (<=?),
  )
 import Unsafe.Coerce (unsafeCoerce)
 
@@ -63,16 +63,25 @@ gcdNat = evidence (Nat.gcdNat @m @n)
 ifNat ∷ Dict (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n))
 ifNat = unsafeCoerce (Dict ∷ Dict (a ~ a))
 
-{-# ANN lessEqualNat Intro #-}
-lessEqualNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownBool (m <=? n))
-lessEqualNat = knownBool (natVal @m Proxy <= natVal @n Proxy)
+-- | @KnownOrdering@ for @CmpNat@.
+{-# ANN cmpNat Intro #-}
+cmpNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownOrdering (CmpNat m n))
+cmpNat = knownOrdering (compare (natVal @m Proxy) (natVal @n Proxy))
 
 {-# ANN equalNat Intro #-}
 equalNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownBool (m == n))
 equalNat = knownBool (natVal @m Proxy == natVal @n Proxy)
 
+-- | Construct a @KnownBool@ dictionary from a runtime boolean.
 knownBool ∷ ∀ b. Bool → Dict (KnownBool b)
 knownBool b =
   if b
-    then unsafeCoerce (evidence IsTrue)
-    else unsafeCoerce (evidence IsFalse)
+    then unsafeCoerce (Dict ∷ Dict (KnownBool 'True))
+    else unsafeCoerce (Dict ∷ Dict (KnownBool 'False))
+
+-- | Construct a @KnownOrdering@ dictionary from a runtime ordering.
+knownOrdering ∷ ∀ o. Ordering → Dict (KnownOrdering o)
+knownOrdering o = case o of
+  LT → unsafeCoerce (Dict ∷ Dict (KnownOrdering 'LT))
+  EQ → unsafeCoerce (Dict ∷ Dict (KnownOrdering 'EQ))
+  GT → unsafeCoerce (Dict ∷ Dict (KnownOrdering 'GT))

@@ -15,8 +15,10 @@ import Data.Constraint (Dict (..), HasDict (..))
 import Data.Constraint.Rule (RuleUsage (..))
 import Data.Type.Bool (If, Not, type (&&), type (||))
 import Data.Type.Equality (TestEquality (..), (:~:) (..), type (==))
+import Data.Type.Ord (OrdCond)
 import Unsafe.Coerce (unsafeCoerce)
 
+-- | A singleton for a promoted 'Bool'.
 data IsBool b where
   IsTrue ∷ IsBool 'True
   IsFalse ∷ IsBool 'False
@@ -34,9 +36,48 @@ instance HasDict (KnownBool a) (IsBool a) where
   evidence IsTrue = Dict
   evidence IsFalse = Dict
 
+-- | A class for singling out a promoted 'Bool'.
 class KnownBool b where isBool ∷ IsBool b
+
 instance KnownBool 'True where isBool = IsTrue
 instance KnownBool 'False where isBool = IsFalse
+
+-- | A singleton for a promoted 'Ordering'.
+data IsOrdering o where
+  IsLT ∷ IsOrdering 'LT
+  IsEQ ∷ IsOrdering 'EQ
+  IsGT ∷ IsOrdering 'GT
+
+deriving instance Eq (IsOrdering o)
+deriving instance Ord (IsOrdering o)
+deriving instance Show (IsOrdering o)
+
+instance TestEquality IsOrdering where
+  testEquality IsLT IsLT = Just Refl
+  testEquality IsEQ IsEQ = Just Refl
+  testEquality IsGT IsGT = Just Refl
+  testEquality _ _ = Nothing
+
+instance HasDict (KnownOrdering o) (IsOrdering o) where
+  evidence IsLT = Dict
+  evidence IsEQ = Dict
+  evidence IsGT = Dict
+
+-- | A class for singling out a promoted 'Ordering'.
+class KnownOrdering o where isOrdering ∷ IsOrdering o
+
+instance KnownOrdering 'LT where isOrdering = IsLT
+instance KnownOrdering 'EQ where isOrdering = IsEQ
+instance KnownOrdering 'GT where isOrdering = IsGT
+
+-- | @KnownBool@ for @OrdCond@.
+{-# ANN ordCond Intro #-}
+ordCond ∷ ∀ o b c d. (KnownBool b, KnownBool c, KnownBool d, KnownOrdering o) ⇒ Dict (KnownBool (OrdCond o b c d))
+ordCond =
+  case isOrdering @o of
+    IsLT → Dict
+    IsEQ → Dict
+    IsGT → Dict
 
 {-# ANN ifConstraint Intro #-}
 ifConstraint ∷ ∀ b p q. (KnownBool b, b ~ 'False ⇒ q, b ~ 'True ⇒ p) ⇒ Dict (If b p q)
