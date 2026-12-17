@@ -1,0 +1,37 @@
+=== diagnostics ===
+test/golden/input/Malformed.hs:22:48: error:
+    Rule ‘Malformed.badSimplGoal’ has invalid Simpl goal:
+        GHC.Classes.Eq a
+   |
+22 | useSimplGoal = withSimpl $(spec 'badSimplGoal) ()
+   |                                                ^^
+
+test/golden/input/Malformed.hs:29:51: error:
+    Rule ‘Malformed.uninferrable’ has type variables that cannot be inferred by matching the rule:
+        [b]
+   |
+29 | useUninferrable = withSimpl $(spec 'uninferrable) ()
+   |                                                   ^^
+
+test/golden/input/Malformed.hs:33:1: error:
+    Malformatted Use constraint:
+        Data.Constraint.Rule.Use
+          Data.Constraint.Rule.Intro
+          (Data.Constraint.Rule.RuleSpec
+             (Data.Constraint.Rule.RuleName
+                "Data.Constraint.Rule.Nat" "plusNat")
+             '[Data.Constraint.Rule.RuleArg GHC.Types.Int])
+    Expected an argument of type GHC.Internal.TypeNats.Nat
+    but GHC.Types.Int
+    has type *
+   |
+33 | mismatchedArg ∷ Use 'Intro ('RuleSpec ('RuleName "Data.Constraint.Rule.Nat" "plusNat") ('RuleArg Int ': '[])) ⇒ ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+test/golden/input/Malformed.hs:38:78: error:
+    Could not find a module named ‘NoSuchModule’
+   |
+38 | unknownIgnore = ignoreIntro (Proxy @('RuleName "NoSuchModule" "noSuchRule")) ()
+   |                                                                              ^^
+
+=== ghc exit === 1

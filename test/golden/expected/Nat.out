@@ -1,0 +1,97 @@
+=== diagnostics ===
+test/golden/input/Nat.hs:54:21: warning: [GHC-64725] [-Wdeferred-type-errors]
+    • Cannot satisfy: 3 <= x
+    • In the expression: natVal (Proxy @(x - 3))
+      In an equation for ‘natMinusNoPremise’:
+          natMinusNoPremise = natVal (Proxy @(x - 3))
+   |
+54 | natMinusNoPremise = natVal (Proxy @(x - 3))
+   |                     ^^^^^^
+
+test/golden/input/Nat.hs:89:34: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • Could not deduce ‘KnownBool b’
+        arising from the head of a quantified constraint
+        arising from a type expected by the context:
+                       Data.Constraint.Rule.Simpl a0 => r0
+      from the context: (KnownNat m, KnownNat n)
+        bound by the type signature for:
+                   natIf :: forall (b :: Bool) (m :: GHC.Internal.TypeNats.Nat)
+                                   (n :: GHC.Internal.TypeNats.Nat).
+                            (KnownNat m, KnownNat n) =>
+                            Dict (KnownNat (If b m n))
+        at test/golden/input/Nat.hs:88:1-70
+      or from: Data.Constraint.Rule.Simpl
+                 (Data.Constraint.Rule.RuleSpec
+                    (Data.Constraint.Rule.RuleName "Data.Constraint.Rule.Nat" "ifNat")
+                    '[])
+        bound by a type expected by the context:
+                   Data.Constraint.Rule.Simpl
+                     (Data.Constraint.Rule.RuleSpec
+                        (Data.Constraint.Rule.RuleName "Data.Constraint.Rule.Nat" "ifNat")
+                        '[]) =>
+                   Dict (KnownNat (If b m n))
+        at test/golden/input/Nat.hs:89:34-37
+      or from: (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n),
+                Data.Constraint.Rule.Plugin.Runtime.Cached 0)
+        bound by a quantified context at test/golden/input/Nat.hs:89:34-37
+      Possible fix:
+        add (KnownBool b) to the context of
+          the type signature for:
+            natIf :: forall (b :: Bool) (m :: GHC.Internal.TypeNats.Nat)
+                            (n :: GHC.Internal.TypeNats.Nat).
+                     (KnownNat m, KnownNat n) =>
+                     Dict (KnownNat (If b m n))
+        or If the constraint looks soluble from a superclass of the instance context,
+           read 'Undecidable instances and loopy superclasses' in the user manual
+    • In the second argument of ‘withSimpl’, namely ‘Dict’
+      In the expression:
+        withSimpl
+          (Proxy
+             @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "Data.Constraint.Rule.Nat" "ifNat") '[]))
+          Dict
+      In an equation for ‘natIf’:
+          natIf
+            = withSimpl
+                (Proxy
+                   @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "Data.Constraint.Rule.Nat" "ifNat") '[]))
+                Dict
+   |
+89 | natIf = withSimpl $(spec 'ifNat) Dict
+   |                                  ^^^^
+
+test/golden/input/Nat.hs:96:19: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • Could not deduce ‘KnownBool (x == 5)’
+        arising from a use of ‘isBool’
+      from the context: (KnownNat x, NoIntro EqualNatRule)
+        bound by the type signature for:
+                   natEqSuppressed :: forall (x :: GHC.Internal.TypeNats.Nat).
+                                      (KnownNat x, NoIntro EqualNatRule) =>
+                                      IsBool (x == 5)
+        at test/golden/input/Nat.hs:95:1-75
+    • In the expression: isBool
+      In an equation for ‘natEqSuppressed’: natEqSuppressed = isBool
+   |
+96 | natEqSuppressed = isBool
+   |                   ^^^^^^
+
+=== ghc exit === 0
+=== program ===
+natPlus: 15
+natPlus₂: 5
+natTimes: 20
+natMinus: 7
+natMinusNoPremise: 7
+natDiv: 3
+natMod: 1
+natLcm: 12
+natGcd: 2
+natCmpLT: IsLT
+natCmpEQ: IsEQ
+natCmpGT: IsGT
+natLeqTrue: IsTrue
+natLeqFalse: IsFalse
+natEq: IsTrue
+natIfTrue: TypeError
+natIfFalse: TypeError
+natEqSuppressed: TypeError
+=== program exit === 0

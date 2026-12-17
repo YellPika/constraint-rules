@@ -4,12 +4,12 @@
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE UnicodeSyntax #-}
 
--- | Annotated rules imported by "Test.DerivDefs" so that the plugin sees them
--- as default rules.
-module Test.DerivRules where
+-- | Annotated @Deriv@ rules that "Deriv" imports, since an annotated rule is
+-- applied automatically only where it is imported.
+module Rules where
 
 import Data.Constraint (Dict (..))
-import Data.Constraint.Rule
+import Data.Constraint.Rule (RuleUsage (Deriv))
 
 class Source a where
   sourceTarget ∷ Dict (Target a)
@@ -31,10 +31,12 @@ instance Target Int where
 instance Other Int where
   otherVal = 2
 
+-- | A @Deriv@ rule for @Target@.
 {-# ANN deriveTarget Deriv #-}
 deriveTarget ∷ ∀ a. Source a ⇒ Dict (Target a)
 deriveTarget = sourceTarget @a
 
+-- | A @Deriv@ rule for @Other@.
 {-# ANN deriveOther Deriv #-}
 deriveOther ∷ ∀ a. Source a ⇒ Dict (Other a)
 deriveOther = sourceOther @a

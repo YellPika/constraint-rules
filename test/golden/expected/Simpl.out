@@ -1,0 +1,118 @@
+=== diagnostics ===
+test/golden/input/Simpl.hs:60:11: warning: [GHC-83865] [-Wdeferred-type-errors]
+    • Couldn't match type ‘Foo Int’ with ‘Int’
+      Expected: Maybe Int
+        Actual: Maybe (Foo Int)
+    • In the expression: Nothing @(Foo Int)
+      In an equation for ‘wanted₁’: wanted₁ = Nothing @(Foo Int)
+   |
+60 | wanted₁ = Nothing @(Foo Int)
+   |           ^^^^^^^^^^^^^^^^^^
+
+test/golden/input/Simpl.hs:72:29: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • No instance for ‘Eq (Foo Int)’ arising from a use of ‘Dict’
+    • In the second argument of ‘testEq’, namely ‘Dict’
+      In the expression: testEq @(Foo Int) Dict 0
+      In an equation for ‘wanted₄’: wanted₄ = testEq @(Foo Int) Dict 0
+   |
+72 | wanted₄ = testEq @(Foo Int) Dict 0
+   |                             ^^^^
+
+test/golden/input/Simpl.hs:72:34: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • No instance for ‘Num (Foo Int)’ arising from the literal ‘0’
+    • In the third argument of ‘testEq’, namely ‘0’
+      In the expression: testEq @(Foo Int) Dict 0
+      In an equation for ‘wanted₄’: wanted₄ = testEq @(Foo Int) Dict 0
+   |
+72 | wanted₄ = testEq @(Foo Int) Dict 0
+   |                                  ^
+
+test/golden/input/Simpl.hs:88:8: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • Could not deduce ‘Eq a’ arising from a use of ‘Dict’
+      from the context: Eq (Foo a)
+        bound by the type signature for:
+                   go :: forall a. Eq (Foo a) => Dict (Eq a)
+        at test/golden/input/Simpl.hs:87:3-31
+      Possible fix:
+        add (Eq a) to the context of
+          the type signature for:
+            go :: forall a. Eq (Foo a) => Dict (Eq a)
+    • In the expression: Dict
+      In an equation for ‘go’: go = Dict
+      In an equation for ‘given₁’:
+          given₁
+            = withEq @Int (testEq @Int go 0)
+            where
+                go :: Eq (Foo a) => Dict (Eq a)
+                go = Dict
+   |
+88 |   go = Dict
+   |        ^^^^
+
+test/golden/input/Simpl.hs:108:24: warning: [GHC-83865] [-Wdeferred-type-errors]
+    • Couldn't match type ‘Foo (Foo (Foo Int))’ with ‘Int’
+      Expected: Dict (Eq Int)
+        Actual: Dict (Eq (Foo (Foo (Foo Int))))
+    • In the second argument of ‘testEq’, namely
+        ‘(Dict @(Eq (Foo (Foo (Foo Int)))))’
+      In the expression: testEq @Int (Dict @(Eq (Foo (Foo (Foo Int))))) 0
+      In an equation for ‘nested₁’:
+          nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int))))) 0
+    |
+108 | nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int))))) 0
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+test/golden/input/Simpl.hs:119:32: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • No instance for ‘Eq (Bar Int)’ arising from a use of ‘Dict’
+    • In the second argument of ‘testEq’, namely
+        ‘(Dict @(Eq (Foo Int)))’
+      In the expression: testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+      In an equation for ‘multiple₁’:
+          multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+    |
+119 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+    |                                ^^^^
+
+test/golden/input/Simpl.hs:119:32: warning: [GHC-83865] [-Wdeferred-type-errors]
+    • Couldn't match type: Foo Int
+                     with: Bar Int
+      Expected: Dict (Eq (Bar Int))
+        Actual: Dict (Eq (Foo Int))
+    • In the second argument of ‘testEq’, namely
+        ‘(Dict @(Eq (Foo Int)))’
+      In the expression: testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+      In an equation for ‘multiple₁’:
+          multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+    |
+119 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+    |                                ^^^^^^^^^^^^^^^^^^^^
+
+test/golden/input/Simpl.hs:119:54: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • No instance for ‘Num (Bar Int)’ arising from the literal ‘0’
+    • In the third argument of ‘testEq’, namely ‘0’
+      In the expression: testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+      In an equation for ‘multiple₁’:
+          multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+    |
+119 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+    |                                                      ^
+
+=== ghc exit === 0
+=== program ===
+wanted₁: TypeError
+wanted₂: BadProof
+wanted₃: Nothing
+wanted₄: TypeError
+wanted₅: BadProof
+wanted₆: ()
+given₁: TypeError
+given₂: BadProof
+given₃: ()
+nested₁: TypeError
+nested₂: ()
+multiple₁: TypeError
+multiple₂: ()
+kinds: ()
+given₄: ()
+given₅: ()
+=== program exit === 0

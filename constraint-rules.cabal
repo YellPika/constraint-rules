@@ -1,73 +1,94 @@
-cabal-version:      3.0
-name:               constraint-rules
-version:            0.2.0.0
-synopsis:           Extend the type checker with user-defined rules
+cabal-version: 3.0
+name: constraint-rules
+version: 0.2.0.0
+synopsis: Extend the type checker with user-defined rules
 -- description:
-homepage:           https://github.com/YellPika/constraint-rules
-bug-reports:        https://github.com/YellPika/constraint-rules/issues
-license:            BSD-3-Clause
-license-file:       LICENSE
-author:             Anthony Vandikas
-maintainer:         yellpika@gmail.com
-copyright:          © 2021 Anthony Vandikas
-category:           GHC, Type System
-extra-source-files: CHANGELOG.md
+homepage: https://github.com/YellPika/constraint-rules
+bug-reports: https://github.com/YellPika/constraint-rules/issues
+license: BSD-3-Clause
+license-file: LICENSE
+author: Anthony Vandikas
+maintainer: yellpika@gmail.com
+copyright: © 2021 Anthony Vandikas
+category: GHC, Type System
+extra-source-files:
+  CHANGELOG.md
+  test/golden/expected/Bool.out
+  test/golden/expected/Deferred.out
+  test/golden/expected/Deriv.out
+  test/golden/expected/Edge.out
+  test/golden/expected/Intro.out
+  test/golden/expected/Malformed.out
+  test/golden/expected/MalformedDefault.out
+  test/golden/expected/Nat.out
+  test/golden/expected/Simpl.out
+  test/golden/expected/Symbol.out
+  test/golden/input/Bool.hs
+  test/golden/input/Deferred.hs
+  test/golden/input/Deriv/Deriv.hs
+  test/golden/input/Deriv/Rules.hs
+  test/golden/input/Edge/Edge.hs
+  test/golden/input/Edge/Rules.hs
+  test/golden/input/Intro.hs
+  test/golden/input/Malformed.hs
+  test/golden/input/MalformedDefault/BadDefaultRule.hs
+  test/golden/input/MalformedDefault/MalformedDefault.hs
+  test/golden/input/Nat.hs
+  test/golden/input/Simpl.hs
+  test/golden/input/Symbol.hs
+  test/golden/support/Data/GoldenSupport.hs
 
 library
-  exposed-modules:  Data.Constraint.Rule,
-                    Data.Constraint.Rule.Bool,
-                    Data.Constraint.Rule.Nat,
-                    Data.Constraint.Rule.Plugin,
-                    Data.Constraint.Rule.Plugin.Runtime,
-                    Data.Constraint.Rule.Trace,
-                    Data.Constraint.Rule.Symbol,
-                    Data.Constraint.Rule.TH
-  other-modules:    Data.Constraint.Rule.Plugin.Cache,
-                    Data.Constraint.Rule.Plugin.Definitions,
-                    Data.Constraint.Rule.Plugin.Equiv,
-                    Data.Constraint.Rule.Plugin.Message,
-                    Data.Constraint.Rule.Plugin.Prelude,
-                    Data.Constraint.Rule.Plugin.Rule
+  exposed-modules:
+    Data.Constraint.Rule
+    Data.Constraint.Rule.Bool
+    Data.Constraint.Rule.Nat
+    Data.Constraint.Rule.Plugin
+    Data.Constraint.Rule.Plugin.Runtime
+    Data.Constraint.Rule.Symbol
+    Data.Constraint.Rule.TH
+    Data.Constraint.Rule.Trace
+
+  other-modules:
+    Data.Constraint.Rule.Plugin.Cache
+    Data.Constraint.Rule.Plugin.Definitions
+    Data.Constraint.Rule.Plugin.Equiv
+    Data.Constraint.Rule.Plugin.Message
+    Data.Constraint.Rule.Plugin.Prelude
+    Data.Constraint.Rule.Plugin.Rule
+
   -- other-extensions:
-  build-depends:    base               >=4.20 && <4.21,
-                    closed-classes     >=0.2  && <0.3,
-                    constraints        >=0.13 && <0.15,
-                    ghc                >=9.10.3 && <9.11,
-                    ghc-definitions-th >=0.2  && <0.3,
-                    template-haskell   >=2.22 && <2.23,
-                    transformers       >=0.5  && <0.7,
-  hs-source-dirs:   src
+  build-depends:
+    base >=4.20 && <4.21,
+    closed-classes >=0.2 && <0.3,
+    constraints >=0.13 && <0.15,
+    ghc >=9.10.3 && <9.11,
+    ghc-definitions-th >=0.2 && <0.3,
+    template-haskell >=2.22 && <2.23,
+    transformers >=0.5 && <0.7,
+
+  hs-source-dirs: src
   default-language: Haskell2010
-  ghc-options:      -Wall
+  ghc-options: -Wall
 
 test-suite test
-  type:               exitcode-stdio-1.0
-  main-is:            Main.hs
-  other-modules:      Test.BoolDefs,
-                      Test.BoolSpec,
-                      Test.DerivDefs,
-                      Test.DerivRules,
-                      Test.DerivSpec,
-                      Test.DiagnosticsSpec,
-                      Test.EdgeDefs,
-                      Test.EdgeSpec,
-                      Test.IgnoreDefs,
-                      Test.IntroDefs,
-                      Test.IntroSpec,
-                      Test.NatDefs,
-                      Test.NatSpec,
-                      Test.SimplDefs,
-                      Test.SimplSpec,
-                      Test.SymbolDefs,
-                      Test.SymbolSpec,
-                      Test.Util
-  build-depends:      base        >=4.20 && <4.21,
-                      constraints >=0.13 && <0.15,
-                      directory   >=1.3  && <1.4,
-                      hspec       >=2.8  && <2.12,
-                      process     >=1.6  && <1.7,
-                      constraint-rules
-  build-tool-depends: hspec-discover:hspec-discover >=2.8 && <2.12
-  hs-source-dirs:     test
-  default-language:   Haskell2010
-  ghc-options:        -Wall
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  other-modules: Golden
+  build-depends:
+    base >=4.20 && <4.21,
+    bytestring >=0.11 && <0.13,
+    constraint-rules,
+    constraints >=0.13 && <0.15,
+    directory >=1.3 && <1.4,
+    filepath >=1.4 && <1.6,
+    process >=1.6 && <1.7,
+    tasty >=1.4 && <1.6,
+    tasty-golden >=2.3 && <2.4,
+    tasty-hunit >=0.10 && <0.21,
+
+  hs-source-dirs: test
+  default-language: Haskell2010
+  ghc-options:
+    -Wall
+    -threaded
