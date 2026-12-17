@@ -26,7 +26,7 @@ import Data.Kind (Type)
 import Data.Type.Bool (If)
 import Data.Type.Equality (type (~~))
 import GHC.TypeNats (Nat)
-import Test.Util (badProof, testEq, trustMe)
+import Test.Util (badProof, testEq, trustMe, trustMeHEq)
 import Unsafe.Coerce (unsafeCoerce)
 
 type family Foo a
@@ -112,9 +112,6 @@ instance C Int where
   cInt = 3
 
 type family Ugly a ∷ Nat
-
-trustMeHEq ∷ Dict (a ~~ b)
-trustMeHEq = unsafeCoerce (Dict ∷ Dict (() ~ ()))
 
 -- | A heterogeneous rule whose left- and right-hand sides have different
 -- kinds: @Foo a ∷ Type@ and @Ugly a ∷ Nat@. The rule’s witness also yields a

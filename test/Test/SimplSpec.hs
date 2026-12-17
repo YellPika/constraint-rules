@@ -70,7 +70,7 @@ spec = do
       multiple₂ `shouldBe` ()
 
   describe "kinds" do
-    it "fails unless kinds are matched properly" do
+    it "matches a heterogeneous rule across kind-changing applications" do
       (case kinds of Dict → ()) `shouldBe` ()
 
   describe "given₄" do

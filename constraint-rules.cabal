@@ -43,9 +43,19 @@ library
 test-suite test
   type:               exitcode-stdio-1.0
   main-is:            Main.hs
-  other-modules:      Test.IgnoreDefs,
+  other-modules:      Test.BoolDefs,
+                      Test.BoolSpec,
+                      Test.DerivDefs,
+                      Test.DerivRules,
+                      Test.DerivSpec,
+                      Test.DiagnosticsSpec,
+                      Test.EdgeDefs,
+                      Test.EdgeSpec,
+                      Test.IgnoreDefs,
                       Test.IntroDefs,
                       Test.IntroSpec,
+                      Test.NatDefs,
+                      Test.NatSpec,
                       Test.SimplDefs,
                       Test.SimplSpec,
                       Test.SymbolDefs,
@@ -53,7 +63,9 @@ test-suite test
                       Test.Util
   build-depends:      base        >=4.20 && <4.21,
                       constraints >=0.13 && <0.15,
+                      directory   >=1.3  && <1.4,
                       hspec       >=2.8  && <2.12,
+                      process     >=1.6  && <1.7,
                       constraint-rules
   build-tool-depends: hspec-discover:hspec-discover >=2.8 && <2.12
   hs-source-dirs:     test
