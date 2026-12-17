@@ -1,10 +1,10 @@
-{-# LANGUAGE AllowAmbiguousTypes  #-}
-{-# LANGUAGE ConstraintKinds     #-}
-{-# LANGUAGE ImplicitParams      #-}
+{-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE ConstraintKinds #-}
+{-# LANGUAGE ImplicitParams #-}
 {-# LANGUAGE ScopedTypeVariables #-}
-{-# LANGUAGE TypeApplications    #-}
-{-# LANGUAGE UnicodeSyntax       #-}
-{-# LANGUAGE ViewPatterns        #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE UnicodeSyntax #-}
+{-# LANGUAGE ViewPatterns #-}
 
 module Data.Constraint.Rule.Plugin.Message where
 
@@ -12,12 +12,12 @@ import Data.Constraint.Rule.Plugin.Definitions
 import Data.Constraint.Rule.Plugin.Prelude
 import Data.Constraint.Rule.Trace
 
-import Data.Bifunctor  (first, second)
+import Data.Bifunctor (first, second)
 import Data.Constraint (Dict (..))
-import Data.Foldable   (traverse_)
-import Data.IORef      (IORef, modifyIORef', newIORef, readIORef)
-import Data.Proxy      (Proxy (..))
-import GHC.TypeLits    (KnownSymbol, symbolVal)
+import Data.Foldable (traverse_)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.Proxy (Proxy (..))
+import GHC.TypeLits (KnownSymbol, symbolVal)
 
 type Messages = ?messages ∷ IORef ([(SrcSpan, SDoc)], [(SrcSpan, SDoc)])
 
@@ -34,7 +34,7 @@ addErrorMessage doc = do
 
 addErrorMessageAt ∷ Messages ⇒ SrcSpan → SDoc → TcPluginM ()
 addErrorMessageAt spn doc =
-  tcPluginIO (modifyIORef' ?messages (first ((spn, doc):)))
+  tcPluginIO (modifyIORef' ?messages (first ((spn, doc) :)))
 
 addWarningMessage ∷ Messages ⇒ SDoc → TcPluginM ()
 addWarningMessage doc = do
@@ -43,7 +43,7 @@ addWarningMessage doc = do
 
 addWarningMessageAt ∷ Messages ⇒ SrcSpan → SDoc → TcPluginM ()
 addWarningMessageAt spn doc =
-  tcPluginIO (modifyIORef' ?messages (second ((spn, doc):)))
+  tcPluginIO (modifyIORef' ?messages (second ((spn, doc) :)))
 
 reportMessages ∷ Messages ⇒ TcPluginM ()
 reportMessages = do
@@ -56,11 +56,11 @@ reportMessages = do
 
       pick msg@(loc, _) msg'@(loc', _)
         | atStart loc || atStart loc' = [msg]
-        | loc == loc'                 = [msg]
-        | otherwise                   = [msg, msg']
+        | loc == loc' = [msg]
+        | otherwise = [msg, msg']
 
       insert msg [] = [msg]
-      insert msg@(_, doc) (msg'@(spn', doc'):msgs)
+      insert msg@(_, doc) (msg'@(spn', doc') : msgs)
         | showSDoc flags doc == showSDoc flags doc' = pick msg msg' ++ msgs
         | otherwise = (spn', doc') : insert msg msgs
 
@@ -71,14 +71,16 @@ reportMessages = do
 type TraceKeys = (?traceKeys ∷ [(FastString, SrcSpan)])
 
 findTraceKeys ∷ Definitions ⇒ [Ct] → Dict TraceKeys
-findTraceKeys cts = let ?traceKeys = go cts in Dict where
+findTraceKeys cts = let ?traceKeys = go cts in Dict
+ where
   go [] = []
-  go (ct:cts') = case ctPred ct of
+  go (ct : cts') = case ctPred ct of
     TraceTy [StrLitTy key] → (key, toSrcSpan (ctLocSpan (ctLoc ct))) : go cts'
-    _                      → go cts'
+    _ → go cts'
 
-trace ∷ ∀key. (KnownSymbol key, TraceKey key, Messages, TraceKeys) ⇒ SDoc → TcPluginM ()
+trace ∷ ∀ key. (KnownSymbol key, Messages, TraceKey key, TraceKeys) ⇒ SDoc → TcPluginM ()
 trace doc = case lookup traceKey ?traceKeys of
   Just spn → addWarningMessageAt spn doc
-  Nothing  → pure ()
-  where traceKey = fsLit (symbolVal (Proxy @key))
+  Nothing → pure ()
+ where
+  traceKey = fsLit (symbolVal (Proxy @key))

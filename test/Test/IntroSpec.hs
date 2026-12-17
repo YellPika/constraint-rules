@@ -1,15 +1,15 @@
-{-# LANGUAGE BlockArguments   #-}
-{-# LANGUAGE DataKinds        #-}
+{-# LANGUAGE BlockArguments #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
-{-# LANGUAGE TypeFamilies     #-}
-{-# LANGUAGE UnicodeSyntax    #-}
+{-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE UnicodeSyntax #-}
 
 module Test.IntroSpec where
 
-import Control.Exception      (evaluate)
+import Control.Exception (evaluate)
 import Control.Exception.Base (TypeError)
-import Test.Hspec             (Spec, describe, it, shouldBe, shouldThrow)
-import Test.Util              (BadProof, exc)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldThrow)
+import Test.Util (BadProof, exc)
 
 import Test.IgnoreDefs (ignored)
 import Test.IntroDefs

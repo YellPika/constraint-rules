@@ -1,16 +1,16 @@
-{-# OPTIONS_GHC -fdefer-type-errors                  #-}
-{-# OPTIONS_GHC -Wno-deferred-type-errors            #-}
-{-# OPTIONS_GHC -fplugin=Data.Constraint.Rule.Plugin #-}
-{-# OPTIONS_GHC -dcore-lint                          #-}
-{-# OPTIONS_GHC -Wno-simplifiable-class-constraints  #-}
 {-# LANGUAGE AllowAmbiguousTypes #-}
-{-# LANGUAGE DataKinds           #-}
-{-# LANGUAGE FlexibleContexts    #-}
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ScopedTypeVariables #-}
-{-# LANGUAGE TemplateHaskell     #-}
-{-# LANGUAGE TypeApplications    #-}
-{-# LANGUAGE TypeOperators       #-}
-{-# LANGUAGE UnicodeSyntax       #-}
+{-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE TypeOperators #-}
+{-# LANGUAGE UnicodeSyntax #-}
+{-# OPTIONS_GHC -Wno-deferred-type-errors #-}
+{-# OPTIONS_GHC -Wno-simplifiable-class-constraints #-}
+{-# OPTIONS_GHC -dcore-lint #-}
+{-# OPTIONS_GHC -fdefer-type-errors #-}
+{-# OPTIONS_GHC -fplugin=Data.Constraint.Rule.Plugin #-}
 
 -- | Exercises the default rules from "Data.Constraint.Rule.Symbol".
 --
@@ -23,15 +23,21 @@
 -- @invalid Simpl goal@ warning when compiling this module.
 module Test.SymbolDefs where
 
-import           Data.Constraint.Rule        (NoIntro, NoSimpl)
-import           Data.Constraint.Rule.Symbol (appendSymbol, lengthDrop, lengthSymbol,
-                                              lengthTake, takeAppendDrop, takeSymbol)
-import           Data.Constraint.Rule.TH     (ref)
-import           Data.Constraint.Symbol      (Drop, Length, Take, type (++))
-import           Data.Proxy                  (Proxy (Proxy))
-import           GHC.TypeNats                (KnownNat, natVal)
-import           GHC.TypeLits                (KnownSymbol, symbolVal)
-import           Numeric.Natural             (Natural)
+import Data.Constraint.Rule (NoIntro, NoSimpl)
+import Data.Constraint.Rule.Symbol (
+  appendSymbol,
+  lengthDrop,
+  lengthSymbol,
+  lengthTake,
+  takeAppendDrop,
+  takeSymbol,
+ )
+import Data.Constraint.Rule.TH (ref)
+import Data.Constraint.Symbol (Drop, Length, Take, type (++))
+import Data.Proxy (Proxy (Proxy))
+import GHC.TypeLits (KnownSymbol, symbolVal)
+import GHC.TypeNats (KnownNat, natVal)
+import Numeric.Natural (Natural)
 
 type LengthTake = $(ref 'lengthTake)
 {-# ANN type LengthTake "HLint: ignore Redundant bracket" #-}
@@ -39,26 +45,26 @@ type LengthTake = $(ref 'lengthTake)
 type LengthDrop = $(ref 'lengthDrop)
 {-# ANN type LengthDrop "HLint: ignore Redundant bracket" #-}
 
-append ∷ ∀a. KnownSymbol a ⇒ String
+append ∷ ∀ a. KnownSymbol a ⇒ String
 append = symbolVal (Proxy @("ab" ++ a))
 
-take₁ ∷ ∀n a. (KnownNat n, KnownSymbol a) ⇒ String
+take₁ ∷ ∀ n a. (KnownNat n, KnownSymbol a) ⇒ String
 take₁ = symbolVal (Proxy @(Take n a))
 
-length₁ ∷ ∀a. KnownSymbol a ⇒ Natural
+length₁ ∷ ∀ a. KnownSymbol a ⇒ Natural
 length₁ = natVal (Proxy @(Length a))
 
 type TakeSymbol = $(ref 'takeSymbol)
 {-# ANN type TakeSymbol "HLint: ignore Redundant bracket" #-}
 
-take₂ ∷ ∀n a. (KnownNat n, KnownSymbol a, NoIntro TakeSymbol) ⇒ String
+take₂ ∷ ∀ n a. (KnownNat n, KnownSymbol a, NoIntro TakeSymbol) ⇒ String
 take₂ = symbolVal (Proxy @(Take n a))
 
-appendDrop₁ ∷ ∀n. KnownNat n ⇒ Proxy "abcd"
+appendDrop₁ ∷ ∀ n. KnownNat n ⇒ Proxy "abcd"
 appendDrop₁ = Proxy @(Take n "abcd" ++ Drop n "abcd")
 
 type TakeAppendDrop = $(ref 'takeAppendDrop)
 {-# ANN type TakeAppendDrop "HLint: ignore Redundant bracket" #-}
 
-appendDrop₂ ∷ ∀n. (KnownNat n, NoSimpl TakeAppendDrop) ⇒ Proxy "abcd"
+appendDrop₂ ∷ ∀ n. (KnownNat n, NoSimpl TakeAppendDrop) ⇒ Proxy "abcd"
 appendDrop₂ = Proxy @(Take n "abcd" ++ Drop n "abcd")

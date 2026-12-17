@@ -1,46 +1,53 @@
-{-# LANGUAGE BlockArguments    #-}
-{-# LANGUAGE DataKinds         #-}
+{-# LANGUAGE BlockArguments #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE RecordWildCards   #-}
-{-# LANGUAGE TupleSections     #-}
-{-# LANGUAGE TypeApplications  #-}
-{-# LANGUAGE UnicodeSyntax     #-}
-{-# LANGUAGE ViewPatterns      #-}
+{-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE TupleSections #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE UnicodeSyntax #-}
+{-# LANGUAGE ViewPatterns #-}
 
 module Data.Constraint.Rule.Plugin.Rule (
-  Rule (..), RuleGoal (..), findRules
+  Rule (..),
+  RuleGoal (..),
+  findRules,
 ) where
 
 import Data.Constraint.Rule
 import Data.Constraint.Rule.Plugin.Definitions
 import Data.Constraint.Rule.Plugin.Equiv
 import Data.Constraint.Rule.Plugin.Message
-import Data.Constraint.Rule.Plugin.Prelude     hiding (empty)
+import Data.Constraint.Rule.Plugin.Prelude hiding (empty)
 
-import Control.Applicative       (empty)
+import Control.Applicative (empty)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
-import Data.Function             (on)
-import Data.List                 (nub, sort, sortBy)
-import Data.Maybe                (mapMaybe)
-import GHC.Core.TyCo.FVs         (tyCoVarsOfTypesList)
+import Data.Function (on)
+import Data.List (nub, sort, sortBy)
+import Data.Maybe (mapMaybe)
+import GHC.Core.TyCo.FVs (tyCoVarsOfTypesList)
 
-data Rule = Rule {
-  ruleDef  ∷ Var,
-  ruleArgs ∷ TCvSubst,
-  ruleVars ∷ [Var],
-  ruleCts  ∷ [Type],
-  ruleGoal ∷ RuleGoal,
-  ruleLoc  ∷ CtLoc,
-  ruleElt  ∷ Maybe GlobalRdrElt
-}
+data Rule = Rule
+  { ruleDef ∷ Var
+  , ruleArgs ∷ TCvSubst
+  , ruleVars ∷ [Var]
+  , ruleCts ∷ [Type]
+  , ruleGoal ∷ RuleGoal
+  , ruleLoc ∷ CtLoc
+  , ruleElt ∷ Maybe GlobalRdrElt
+  }
 
 instance Outputable Rule where
-  ppr Rule {..} =
-    ppr ruleDef <+> ppr (mapMaybe (\var → (,) var <$> lookupTyVar ruleArgs var) ruleVars) <+> "∷" <+>
-    "∀" <+> ppr ruleVars <+>
-    "." <+> ppr ruleCts  <+>
-    "⇒" <+> ppr ruleGoal
+  ppr Rule{..} =
+    ppr ruleDef
+      <+> ppr (mapMaybe (\var → (,) var <$> lookupTyVar ruleArgs var) ruleVars)
+      <+> "∷"
+      <+> "∀"
+      <+> ppr ruleVars
+      <+> "."
+      <+> ppr ruleCts
+      <+> "⇒"
+      <+> ppr ruleGoal
 
 ruleName ∷ Rule → Name
 ruleName = varName . ruleDef
@@ -54,20 +61,20 @@ data RuleGoal
   | SimplGoal Type Type
 
 instance Outputable RuleGoal where
-  ppr (IntroGoal goal)    = ppr goal                    <+> "(Intro)"
-  ppr (DerivGoal goal)    = ppr goal                    <+> "(Deriv)"
+  ppr (IntroGoal goal) = ppr goal <+> "(Intro)"
+  ppr (DerivGoal goal) = ppr goal <+> "(Deriv)"
   ppr (SimplGoal lhs rhs) = ppr lhs <+> "~" <+> ppr rhs <+> "(Simpl)"
 
 ruleGoalKind ∷ RuleGoal → RuleUsage
-ruleGoalKind (IntroGoal _)   = Intro
-ruleGoalKind (DerivGoal _)   = Deriv
+ruleGoalKind (IntroGoal _) = Intro
+ruleGoalKind (DerivGoal _) = Deriv
 ruleGoalKind (SimplGoal _ _) = Simpl
 
 findRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
 findRules givens = do
-  ignored               ← findIgnored givens
+  ignored ← findIgnored givens
   (specifieds, givens') ← findSpecifiedRules givens
-  defaults              ← findDefaultRules
+  defaults ← findDefaultRules
   let defaults' =
         filter (\rule → (ruleUsage rule, ruleName rule) `notElem` ignored) defaults
       -- Specified rules take precedence over default rules. Ignore constraints
@@ -76,7 +83,8 @@ findRules givens = do
   pure (rules, givens')
 
 findIgnored ∷ (Definitions, Equalities, Messages) ⇒ [Ct] → TcPluginM [(RuleUsage, Name)]
-findIgnored = mapMaybeM \ct -> go (toSrcSpan (ctLocSpan (ctLoc ct))) (ctPred ct) where
+findIgnored = mapMaybeM \ct → go (toSrcSpan (ctLocSpan (ctLoc ct))) (ctPred ct)
+ where
   go spn (IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]]) =
     fmap (kind,) <$> lookupName spn md var
   go spn t@(IgnoreTy _) = do
@@ -85,22 +93,23 @@ findIgnored = mapMaybeM \ct -> go (toSrcSpan (ctLocSpan (ctLoc ct))) (ctPred ct)
   go _ _ = pure Nothing
 
 findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
-findSpecifiedRules = loop where
+findSpecifiedRules = loop
+ where
   loop [] = pure ([], [])
-  loop (ct:cts) = do
+  loop (ct : cts) = do
     result ← go ct
     (rules, cts') ← loop cts
     pure $ case result of
-      Just rule → (rule:rules, cts')
-      Nothing   → (rules, ct:cts')
+      Just rule → (rule : rules, cts')
+      Nothing → (rules, ct : cts')
 
   go ct@(ctPred → t@(UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]])) = runMaybeT do
     let spn = toSrcSpan (ctLocSpan (ctLoc ct))
     name ← MaybeT (lookupName spn md nm)
-    Rule { ruleArgs = _, ..} ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
+    Rule{ruleArgs = _, ..} ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
     let ruleArgs = mkTvSubstPrs (zip ruleVars args)
     checkArgs spn emptyTCvSubst t ruleVars args
-    pure Rule {..}
+    pure Rule{..}
   go ct@(ctPred → t@(UseTy _)) = do
     addErrorMessageAt (toSrcSpan (ctLocSpan (ctLoc ct))) (hang "Malformatted Use constraint:" 4 (ppr t))
     pure Nothing
@@ -115,9 +124,9 @@ findDefaultRules = do
 
   (gblEnv, _) ← getEnvs
 
-  let elts   = filter (not . isLocalGRE) (occEnvElts (tcg_rdr_env gblEnv))
-      named  = [(elt, grePrintableName elt) | elt <- elts]
-      annotd = [(elt, name, kind) | (elt, name) <- named, kind <- getAnns name]
+  let elts = filter (not . isLocalGRE) (occEnvElts (tcg_rdr_env gblEnv))
+      named = [(elt, grePrintableName elt) | elt ← elts]
+      annotd = [(elt, name, kind) | (elt, name) ← named, kind ← getAnns name]
   trace @"Annotations" (ppr annotd)
 
   locd ← traverse (\(elt, name, kind) → (,,,) elt name kind <$> getCtLocM (OccurrenceOf name) Nothing) annotd
@@ -131,7 +140,7 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
   let ruleArgs = emptyTCvSubst
   ruleGoal ← parseRuleGoal ruleElt spn name kind goalTy
   checkRuleVars ruleElt spn name kind ruleVars ruleCts ruleGoal
-  pure Rule {..}
+  pure Rule{..}
 
 -- | Uses the definition site for imported default rules, falling back to the
 -- current source location when that span is unavailable (for example, for
@@ -139,8 +148,9 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
 ruleSpan ∷ Maybe GlobalRdrElt → CtLoc → Name → TcPluginM SrcSpan
 ruleSpan (Just _) _ name
   | isGoodSrcSpan spn = pure spn
-  | otherwise         = getSrcSpanM
-  where spn = nameSrcSpan name
+  | otherwise = getSrcSpanM
+ where
+  spn = nameSrcSpan name
 ruleSpan Nothing loc _ = pure (toSrcSpan (ctLocSpan loc))
 
 -- | Malformed default rules must not break modules that merely import them.
@@ -160,9 +170,9 @@ parseRuleType ruleElt spn name t = do
   empty
 
 parseRuleGoal ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → RuleUsage → Type → MaybeT TcPluginM RuleGoal
-parseRuleGoal _ _ _ Intro ct                       = pure (IntroGoal ct)
-parseRuleGoal _ _ _ Deriv ct                       = pure (DerivGoal ct)
-parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs])     = pure (SimplGoal lhs rhs)
+parseRuleGoal _ _ _ Intro ct = pure (IntroGoal ct)
+parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
+parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal ruleElt spn name kind goal = do
   lift . addRuleDiagnostic ruleElt spn $
@@ -175,9 +185,9 @@ checkRuleVars ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan →
 checkRuleVars _ _ _ Intro _ _ _ = pure ()
 checkRuleVars ruleElt spn name _ vars cts goal = do
   let matched = case goal of
-        DerivGoal _     → cts
+        DerivGoal _ → cts
         SimplGoal lhs _ → lhs : cts
-        IntroGoal _     → []
+        IntroGoal _ → []
       -- Include variable kinds so kind-only variables are also considered covered.
       covered = tyCoVarsOfTypesList (matched ++ map varType vars)
       missing = filter (`notElem` covered) vars
@@ -194,22 +204,22 @@ checkArgs spn _ t [] _ = do
   lift . addErrorMessageAt spn $
     hang "Too many arguments for use constraint:" 4 (ppr t)
   empty
-checkArgs spn σ t (var:vars) (arg:args) =
+checkArgs spn σ t (var : vars) (arg : args) =
   if equivClass (typeKind arg) `contains` substTyAddInScope σ (varType var)
-  then checkArgs spn (extendTvSubstAndInScope σ var arg) t vars args
-  else do
-    lift . addErrorMessageAt spn $
-      hang "Malformatted Use constraint:" 4 (ppr t) $$
-      hang "Expected an argument of type" 4 (ppr (varType var)) $$
-      hang "but" 4 (ppr arg) $$
-      hang "has type" 4 (ppr (typeKind arg))
-    empty
+    then checkArgs spn (extendTvSubstAndInScope σ var arg) t vars args
+    else do
+      lift . addErrorMessageAt spn $
+        hang "Malformatted Use constraint:" 4 (ppr t)
+          $$ hang "Expected an argument of type" 4 (ppr (varType var))
+          $$ hang "but" 4 (ppr arg)
+          $$ hang "has type" 4 (ppr (typeKind arg))
+      empty
 
 lookupVar ∷ (Messages, TraceKeys) ⇒ Name → TcPluginM (Maybe Var)
 lookupVar name = do
   local ← unsafeTcPluginTcM (tcLookupLcl_maybe name)
   case local of
-    Just ATcId {..} → pure (Just tct_id)
+    Just ATcId{..} → pure (Just tct_id)
     _ → do
       global ← unsafeTcPluginTcM (tcLookupImported_maybe name)
       case global of

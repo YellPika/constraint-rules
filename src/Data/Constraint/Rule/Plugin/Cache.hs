@@ -1,8 +1,8 @@
-{-# LANGUAGE BlockArguments  #-}
+{-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE ConstraintKinds #-}
-{-# LANGUAGE ImplicitParams  #-}
-{-# LANGUAGE UnicodeSyntax   #-}
-{-# LANGUAGE ViewPatterns    #-}
+{-# LANGUAGE ImplicitParams #-}
+{-# LANGUAGE UnicodeSyntax #-}
+{-# LANGUAGE ViewPatterns #-}
 
 module Data.Constraint.Rule.Plugin.Cache where
 
@@ -10,8 +10,8 @@ import Data.Constraint.Rule.Plugin.Definitions
 import Data.Constraint.Rule.Plugin.Prelude
 
 import Data.Constraint (Dict (..))
-import Data.IORef      (IORef, newIORef, readIORef, writeIORef)
-import Data.List       (findIndex)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.List (findIndex)
 
 type Cache = (?cache ∷ IORef [Type])
 
@@ -25,7 +25,7 @@ typeIndex ∷ Cache ⇒ Type → TcPluginM Integer
 typeIndex t = tcPluginIO do
   cache ← readIORef ?cache
   case findIndex (eqType t) cache of
-    Just i  → pure (fromIntegral i)
+    Just i → pure (fromIntegral i)
     Nothing → do
       writeIORef ?cache (cache ++ [t])
       pure (fromIntegral (length cache))
@@ -35,7 +35,7 @@ indexType i = tcPluginIO do
   cache ← readIORef ?cache
   pure (cache !! fromIntegral i)
 
-cached ∷ (Definitions, Cache) ⇒ Type → TcPluginM EvExpr
+cached ∷ (Cache, Definitions) ⇒ Type → TcPluginM EvExpr
 cached t = do
   i ← typeIndex t
   pure (CachedExpr [Type (NumLitTy i)])
@@ -46,12 +46,13 @@ isCached ∷ Cached ⇒ Type → Bool
 isCached t = any (eqType t) ?cached
 
 findCached ∷ (Cache, Definitions) ⇒ [Ct] → TcPluginM (Dict Cached, [Ct])
-findCached = fmap (\(tys, cts) → let ?cached = tys in (Dict, cts)) . go where
+findCached = fmap (\(tys, cts) → let ?cached = tys in (Dict, cts)) . go
+ where
   go [] = pure ([], [])
   go ((ctPred → CachedTy [NumLitTy i]) : cts) = do
     t ← indexType i
     (ts, cts') ← go cts
-    pure (t:ts, cts')
-  go (ct:cts) = do
+    pure (t : ts, cts')
+  go (ct : cts) = do
     (ts, cts') ← go cts
-    pure (ts, ct:cts')
+    pure (ts, ct : cts')

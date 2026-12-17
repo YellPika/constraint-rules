@@ -1,14 +1,14 @@
-{-# LANGUAGE DeriveAnyClass      #-}
-{-# LANGUAGE PolyKinds           #-}
+{-# LANGUAGE DeriveAnyClass #-}
+{-# LANGUAGE PolyKinds #-}
 {-# LANGUAGE ScopedTypeVariables #-}
-{-# LANGUAGE TypeOperators       #-}
-{-# LANGUAGE UnicodeSyntax       #-}
+{-# LANGUAGE TypeOperators #-}
+{-# LANGUAGE UnicodeSyntax #-}
 
 module Test.Util where
 
 import Control.Exception (Exception, throw)
-import Data.Constraint   (Dict (..))
-import Unsafe.Coerce     (unsafeCoerce)
+import Data.Constraint (Dict (..))
+import Unsafe.Coerce (unsafeCoerce)
 
 data BadProof = BadProof
   deriving (Exception, Show)
@@ -16,7 +16,7 @@ data BadProof = BadProof
 badProof ∷ a
 badProof = throw BadProof
 
-exc ∷ ∀a. Exception a ⇒ a → Bool
+exc ∷ ∀ a. Exception a ⇒ a → Bool
 exc _ = True
 
 trustMe ∷ Dict (a ~ b)

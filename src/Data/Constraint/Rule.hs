@@ -1,46 +1,64 @@
-{-# LANGUAGE ConstraintKinds           #-}
-{-# LANGUAGE DataKinds                 #-}
-{-# LANGUAGE DefaultSignatures         #-}
-{-# LANGUAGE DeriveDataTypeable        #-}
+{-# LANGUAGE ConstraintKinds #-}
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE DefaultSignatures #-}
+{-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE ExistentialQuantification #-}
-{-# LANGUAGE FlexibleContexts          #-}
-{-# LANGUAGE FlexibleInstances         #-}
-{-# LANGUAGE KindSignatures            #-}
-{-# LANGUAGE MonoLocalBinds            #-}
-{-# LANGUAGE MultiParamTypeClasses     #-}
-{-# LANGUAGE RankNTypes                #-}
-{-# LANGUAGE TemplateHaskell           #-}
-{-# LANGUAGE UnicodeSyntax             #-}
+{-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE FlexibleInstances #-}
+{-# LANGUAGE KindSignatures #-}
+{-# LANGUAGE MonoLocalBinds #-}
+{-# LANGUAGE MultiParamTypeClasses #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE UnicodeSyntax #-}
 
 module Data.Constraint.Rule (
-  RuleUsage (..), RuleArg (..), RuleName (..), RuleSpec (..),
-  Use, Ignore, Intro, Deriv, Simpl, NoIntro, NoDeriv, NoSimpl,
-  withIntro, withDeriv, withSimpl,
-  ignoreIntro, ignoreDeriv, ignoreSimpl
+  RuleUsage (..),
+  RuleArg (..),
+  RuleName (..),
+  RuleSpec (..),
+  Use,
+  Ignore,
+  Intro,
+  Deriv,
+  Simpl,
+  NoIntro,
+  NoDeriv,
+  NoSimpl,
+  withIntro,
+  withDeriv,
+  withSimpl,
+  ignoreIntro,
+  ignoreDeriv,
+  ignoreSimpl,
 ) where
 
 import Data.Constraint.Rule.Plugin.Prelude
 
 import Data.Class.Closed.TH (close)
-import Data.Data            (Data, Proxy)
-import GHC.TypeLits         (Symbol)
+import Data.Data (Data, Proxy)
+import GHC.TypeLits (Symbol)
 
 data RuleUsage = Intro | Deriv | Simpl
   deriving (Data, Eq, Ord, Show)
 
-data RuleArg = ∀a. RuleArg a
+data RuleArg = ∀ a. RuleArg a
 data RuleName = RuleName Symbol Symbol
 data RuleSpec = RuleSpec RuleName [RuleArg]
 
 instance Outputable RuleUsage where
   ppr = text . show
 
-close [d|
-  class     Use    (ruleUsage ∷ RuleUsage) (ruleSpec ∷ RuleSpec)
-  instance  Use    (ruleUsage ∷ RuleUsage) (ruleSpec ∷ RuleSpec)
-  class     Ignore (ruleUsage ∷ RuleUsage) (ruleName ∷ RuleName)
-  instance  Ignore (ruleUsage ∷ RuleUsage) (ruleName ∷ RuleName)
- |]
+close
+  [d|
+    class Use (ruleUsage ∷ RuleUsage) (ruleSpec ∷ RuleSpec)
+
+    instance Use (ruleUsage ∷ RuleUsage) (ruleSpec ∷ RuleSpec)
+
+    class Ignore (ruleUsage ∷ RuleUsage) (ruleName ∷ RuleName)
+
+    instance Ignore (ruleUsage ∷ RuleUsage) (ruleName ∷ RuleName)
+    |]
 
 type Intro = Use 'Intro
 type Deriv = Use 'Deriv

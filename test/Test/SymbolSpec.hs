@@ -1,15 +1,15 @@
-{-# LANGUAGE BlockArguments   #-}
-{-# LANGUAGE DataKinds        #-}
+{-# LANGUAGE BlockArguments #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
-{-# LANGUAGE UnicodeSyntax    #-}
+{-# LANGUAGE UnicodeSyntax #-}
 
 module Test.SymbolSpec where
 
-import Control.Exception      (evaluate)
+import Control.Exception (evaluate)
 import Control.Exception.Base (TypeError)
-import Data.Proxy             (Proxy (Proxy))
-import Test.Hspec             (Spec, describe, it, shouldBe, shouldThrow)
-import Test.Util              (exc)
+import Data.Proxy (Proxy (Proxy))
+import Test.Hspec (Spec, describe, it, shouldBe, shouldThrow)
+import Test.Util (exc)
 
 import Test.SymbolDefs
 
@@ -38,4 +38,3 @@ spec = do
   describe "appendDrop₂" do
     it "should not type check" do
       evaluate (appendDrop₂ @3) `shouldThrow` exc @TypeError
-
