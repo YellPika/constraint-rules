@@ -60,11 +60,11 @@ drop0 = evidence (Symbol.drop0 @a)
 dropEmpty ∷ ∀n. Dict (Drop n "" ~ "")
 dropEmpty = evidence (Symbol.dropEmpty @n)
 
-{-# ANN lengthTake Simpl #-}
+{-# ANN lengthTake Intro #-}
 lengthTake ∷ ∀n a. Dict (Length (Take n a) <= n)
 lengthTake = evidence (Symbol.lengthTake @n @a)
 
-{-# ANN lengthDrop Simpl #-}
+{-# ANN lengthDrop Intro #-}
 lengthDrop ∷ ∀n a. Dict (Length a <= (Length (Drop n a) + n))
 lengthDrop = evidence (Symbol.lengthDrop @n @a)
 

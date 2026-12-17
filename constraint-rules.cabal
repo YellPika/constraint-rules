@@ -48,6 +48,8 @@ test-suite test
                       Test.IntroSpec,
                       Test.SimplDefs,
                       Test.SimplSpec,
+                      Test.SymbolDefs,
+                      Test.SymbolSpec,
                       Test.Util
   build-depends:      base        >=4.20 && <4.21,
                       constraints >=0.13 && <0.15,
