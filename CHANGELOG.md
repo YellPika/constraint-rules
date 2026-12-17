@@ -12,6 +12,8 @@
   so they are now annotated as `Intro` rules and no longer rejected with a
   warning.
 * Test the default rules in "Data.Constraint.Rule.Symbol".
+* Document that an annotated rule is collected only where its name is in
+  scope, so an explicit import list that omits it also omits the rule.
 * Add test coverage for `Deriv` rules, `NoDeriv` suppression, the default
   rules in "Data.Constraint.Rule.Nat" and "Data.Constraint.Rule.Bool",
   kind-polymorphic rules with heterogeneous equalities, malformed-rule

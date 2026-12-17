@@ -80,7 +80,7 @@ plusNat ∷ (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m + n))
 plusNat = ...
 ```
 
-Note that rules annotated in this manner are only applied automatically when they are imported:
+Note that rules annotated in this manner are only applied automatically when they are imported. It is the name of the rule that matters, so a module that imports `MyRules` with an explicit import list that leaves `plusNat` out does not get the rule either.
 
 ```haskell
 import MyRules (plusNat)
