@@ -166,11 +166,21 @@ badEq = error "badEq"
 
 However, this (should be) the _only_ way in which incoherence arises. If your rule implementations are total, then they will always evaluate to existing instances, and thus coherence is preserved. Otherwise, we have "coherence up to `⊥`".
 
-**What order are rules applied?** The order is unspecified, so be careful about what rules you annotate! If in doubt, choose opt-in over opt-out.
+More precisely, the evidence for every rule application is the rule's own `Dict` term, applied to evidence for the rule's context (new wanteds for introduction rules, matched givens for derivation and simplification rules) and cast along coercions built from the given equalities. Apart from an internal, method-less marker class used for bookkeeping, the plugin never fabricates a dictionary or an equality on its own. Equalities from simplification rules are extracted from the rule's `Dict (P ~ Q)` term rather than asserted. A rule that is itself built on `unsafe*` primitives, such as the entailments in `Data.Constraint.Nat` used by `Data.Constraint.Rule.Nat`, is trusted exactly as far as those primitives are.
+
+**What order are rules applied?** Each time the plugin is invoked, it collects the explicitly requested rules (from `Intro`, `Deriv`, and `Simpl` constraints in scope) and the default rules (annotated, imported, and not suppressed by a `NoIntro`, `NoDeriv`, or `NoSimpl` constraint). It then tries them in this order:
+
+1. Introduction rules before derivation rules before simplification rules.
+2. Within each kind, explicitly requested rules before default rules.
+3. Within each of those groups, the order is unspecified (it follows the order in which GHC presents the constraints and the imported names).
+
+The first rule that matches is applied, and the rest are not tried in that round. An introduction rule is applied to the first wanted constraint it matches. Derivation rules only fire when there are no wanted constraints, i.e. while GHC is processing givens. Because the order within a group is unspecified, be careful about what rules you annotate! If in doubt, choose opt-in over opt-out.
 
 Do note that this plugin runs _after_ the type-checker has already tried its hardest to solve your constraints, so existing type class instances take priority over introduction rules.
 
 Additionally, only one rule is applied at a time. Every time a rule is applied, control is given back to the type checker, which then tries to make progress with the new constraints. If the type checker gets stuck again, the plugin is invoked once more and this process repeats until the constraint is solved or no more rules can be applied.
+
+Matching is syntactic up to the given nominal equalities, and the plugin does not reduce type families while matching. Rule patterns are compared against constraints in the form GHC has already rewritten them to. A pattern written in terms of a synonym or type family that GHC has since expanded or reduced (for example `m <= n`) will therefore not match.
 
 **Is termination guaranteed?** Not at all! If you have a rule that continuously generates larger and larger constraints, e.g.
 
@@ -181,3 +191,26 @@ plusZero = ...
 ```
 
 then type checking can absolutely loop forever. However, non-termination is not guaranteed either in these cases since GHC takes over in between every rule application and might shrink or solve all the remaining constraints.
+
+Derivation and simplification rules are more constrained than introduction rules. Each time one of them fires, the plugin records the exact constraint it added. In the scope where that record is visible, the plugin never adds the same constraint again. Such rules therefore cannot loop by re-deriving the same fact, which is why a commutativity rule stops after two applications. They can still loop if they generate infinitely many _distinct_ constraints. For example, if `F` is a type family that does not reduce, a simplification rule `Dict (x ~ F x)` matches every subterm of the right kind, including the `F x` it just introduced. Introduction rules have no such record. The plugin itself imposes no bound on the number of rule applications.
+
+# Comparison with Related Work
+
+| Approach | What it extends | Who vouches for new facts | How it is enabled |
+| --- | --- | --- | --- |
+| `QuantifiedConstraints` | local instances in a context | the caller, who passes evidence | GHC extension |
+| CHR / OutsideIn(X) | the constraint domain _X_ | the domain's solver | built into the type checker |
+| `typelevel-rewrite-rules` | type equalities | nobody (rules are unchecked) | per-module plugin option |
+| `constraints` | nothing (manual proofs) | the programmer's `Dict` / `:-` terms | explicit `\\` at each use site |
+| `ghc-typelits-*`, `thoralf` | one fixed theory | the plugin (or SMT solver) | per-module plugin |
+| `constraint-rules` | classes, families, and equalities | the rule's `Dict` term | annotations, or `Intro`/`Deriv`/`Simpl` constraints |
+
+**`QuantifiedConstraints`** ([Bottu et al., Haskell '17](https://doi.org/10.1145/3122955.3122967)) lets a context contain local axioms such as `∀ a. Eq a ⇒ Eq (f a)`, which GHC's own solver then uses like local instances. It is fully specified and needs no plugin, but every caller must supply evidence for the axiom, and the head of a quantified constraint is subject to the same restrictions as an instance head. In particular, it cannot mention type families, so `∀ m n. (KnownNat m, KnownNat n) ⇒ KnownNat (m + n)` is rejected. Quantified constraints also cannot add new givens (beyond superclasses) or new equalities. By contrast, rules in this package are ordinary top-level values whose heads may contain type families. Requesting a rule with an `Intro`, `Deriv`, or `Simpl` constraint costs callers nothing because those constraints have trivial instances. Rules are only consulted after GHC's own solver is stuck, so they never compete with instances or quantified constraints.
+
+**CHR and OutsideIn(X).** OutsideIn(X) ([Vytiniotis et al., JFP 2011](https://doi.org/10.1017/S0956796811000098)) parameterizes GHC's inference algorithm by a constraint domain _X_, and type checker plugins are the practical way to extend _X_. This package is such an extension, but the new axioms are written as Haskell terms with proofs rather than as solver code. The three rule kinds correspond to familiar Constraint Handling Rule (CHR) forms: introduction rules are simplification rules on wanteds (the CHR reading of instance declarations), derivation rules are propagation rules on givens (the CHR reading of superclasses), and simplification rules propagate an equality instead of replacing a constraint. Unlike a CHR system, the plugin fires one rule per solver round and interleaves with GHC rather than running rules to exhaustion. It also performs no confluence or termination analysis, and every firing carries evidence.
+
+**[typelevel-rewrite-rules](https://hackage.haskell.org/package/typelevel-rewrite-rules)** states rewrite rules as equality constraint synonyms (e.g. `type RightIdentity n = (n + 'Z) ~ n`) and rewrites constraints to a normal form. Its rules carry no proof, so an invalid rule such as `(n + 'Z) ~ 'Z` breaks the type system, and rules whose right-hand side matches their left-hand side, such as commutativity, loop. Simplification rules here must be implemented as `Dict (P ~ Q)` terms. They add equalities instead of rewriting in place and never add the same equality twice in a given scope (see the termination answer below), so commutativity terminates. The trade-off is that large associativity and commutativity rule sets grow the set of givens instead of converging on a normal form.
+
+**[constraints](https://hackage.haskell.org/package/constraints)** provides `Dict`, entailment `(:-)`, and `(\\)` for applying entailments by hand, e.g. `Dict \\ Nat.plusNat @5 @n`. This package uses the same style of evidence and automates its application: the plugin finds the instantiation by matching and inserts the proof itself. The default rules in `Data.Constraint.Rule.Nat` are literally the entailments of `Data.Constraint.Nat` (`plusNat = evidence (Nat.plusNat @m @n)`), so they are exactly as trustworthy as those proofs.
+
+**Domain-specific plugins** such as [ghc-typelits-natnormalise](https://hackage.haskell.org/package/ghc-typelits-natnormalise), [ghc-typelits-knownnat](https://hackage.haskell.org/package/ghc-typelits-knownnat), and [thoralf](https://github.com/bgamari/the-thoralf-plugin) ([Otwani and Eisenberg, Haskell '18](https://doi.org/10.1145/3242744.3242754)) implement a decision procedure for one fixed theory: normalizing natural number arithmetic, or translating equalities to an SMT solver. Within their domain they are far more complete and scalable than a hand-written rule set. However, the equalities they discharge are asserted by the plugin, so soundness rests on the plugin's implementation (and, for `thoralf`, on the SMT encoding and solver). This package is open-ended instead: it works for any class or type family, and soundness rests on the rule implementations you write. It offers no decision procedure, so it only solves what your rules can derive.
