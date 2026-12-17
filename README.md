@@ -119,6 +119,8 @@ example ∷ KnownNat n ⇒ Dict (KnownNat (5 + n))
 example = ignoreIntro $(ref 'plusNat) Dict -- Unsatisfied `KnownNat (5 + n)` constraint.
 ```
 
+For derivation rules, prefer the `NoDeriv` constraint in a type signature: the plugin applies derivation rules as soon as it sees a round with no wanted constraints, which can happen before a locally introduced `ignoreDeriv` reaches the givens. A locally introduced `ignoreIntro` does not have this problem, because an introduction rule needs a wanted constraint and that wanted is not created until the body is type checked. A locally introduced `ignoreSimpl` behaves the same way when it suppresses simplification of a wanted, but its no-wanted path can rewrite a given inherited from an enclosing scope, which is then already rewritten inside the body.
+
 `Use` and `Ignore` constraints have universal instances, so GHC may warn about simplifiable class constraints under `-Wall`. Add `{-# OPTIONS_GHC -Wno-simplifiable-class-constraints #-}` to silence that warning if necessary.
 
 ## Use Cases
@@ -180,7 +182,11 @@ Do note that this plugin runs _after_ the type-checker has already tried its har
 
 Additionally, only one rule is applied at a time. Every time a rule is applied, control is given back to the type checker, which then tries to make progress with the new constraints. If the type checker gets stuck again, the plugin is invoked once more and this process repeats until the constraint is solved or no more rules can be applied.
 
-Matching is syntactic up to the given nominal equalities, and the plugin does not reduce type families while matching. Rule patterns are compared against constraints in the form GHC has already rewritten them to. A pattern written in terms of a synonym or type family that GHC has since expanded or reduced (for example `m <= n`) will therefore not match.
+Matching is syntactic up to the given nominal equalities, and the plugin itself never reduces a type family while matching. The constraints it receives have already been through GHC's solver: [`runTcPluginsGiven`](https://github.com/ghc/ghc/blob/ghc-9.10.3/compiler/GHC/Tc/Solver/Solve.hs) takes the inert givens, and `runTcPluginsWanted` takes the rewritten, zonked wanteds left after GHC has attempted to solve them. This means synonyms have been expanded and reducible type-family applications have generally been reduced, but it is not a full normalisation pass. Stuck families remain stuck, irreducible constraints remain irreducible, and GHC does not promise a stable canonical form to plugins across releases or contexts.
+
+Rule patterns are not run through that same canonicalisation; they are matched as written. A rule written with a reducible family application can therefore retain a shape that the wanted no longer has. For example, `m <=? n` reaches the plugin as `OrdCond (CmpNat m n) 'True 'True 'False`, while a pattern written with `(<=?)` may still contain `Compare`. The default `ordCond` rule therefore states its goal as `KnownBool (OrdCond o b c d)`, and the default `cmpNat` rule states its goal as `KnownOrdering (CmpNat m n)`; together they solve the expanded constraint in two applications.
+
+As a rule of thumb, write each pattern in the normal form that GHC's solver will have produced for the intended constraint, rather than in terms of a synonym or a reducible family abbreviation. This is what the shipped rules do.
 
 **Is termination guaranteed?** Not at all! If you have a rule that continuously generates larger and larger constraints, e.g.
 

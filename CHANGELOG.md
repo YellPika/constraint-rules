@@ -12,6 +12,16 @@
   so they are now annotated as `Intro` rules and no longer rejected with a
   warning.
 * Test the default rules in "Data.Constraint.Rule.Symbol".
+* Add test coverage for `Deriv` rules, `NoDeriv` suppression, the default
+  rules in "Data.Constraint.Rule.Nat" and "Data.Constraint.Rule.Bool",
+  kind-polymorphic rules with heterogeneous equalities, malformed-rule
+  diagnostics, the cache that stops self-matching rules, local
+  `ignoreIntro`/`ignoreSimpl` suppression, and explicit-before-default rule
+  precedence.
+* Add a general `ordCond` rule for `KnownBool (OrdCond o b c d)` and a
+  `KnownOrdering` class with a `cmpNat` rule for
+  `KnownOrdering (CmpNat m n)`. These replace the specialised `lessEqualNat`
+  rule and solve `KnownBool (m <=? n)` in two general rule applications.
 
 ## 0.2.0.0 -- 2026-12-10
 
