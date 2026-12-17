@@ -1,17 +1,17 @@
-{-# LANGUAGE BlockArguments   #-}
-{-# LANGUAGE DataKinds        #-}
-{-# LANGUAGE GADTs            #-}
+{-# LANGUAGE BlockArguments #-}
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE GADTs #-}
 {-# LANGUAGE TypeApplications #-}
-{-# LANGUAGE TypeFamilies     #-}
-{-# LANGUAGE UnicodeSyntax    #-}
+{-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE UnicodeSyntax #-}
 
 module Test.SimplSpec where
 
-import Control.Exception      (evaluate)
+import Control.Exception (evaluate)
 import Control.Exception.Base (TypeError)
-import Data.Constraint        (Dict (..))
-import Test.Hspec             (Spec, describe, it, shouldBe, shouldThrow)
-import Test.Util              (BadProof, exc)
+import Data.Constraint (Dict (..))
+import Test.Hspec (Spec, describe, it, shouldBe, shouldThrow)
+import Test.Util (BadProof, exc)
 
 import Test.SimplDefs
 
@@ -72,3 +72,11 @@ spec = do
   describe "kinds" do
     it "fails unless kinds are matched properly" do
       (case kinds of Dict → ()) `shouldBe` ()
+
+  describe "given₄" do
+    it "rewrites a given class with a heterogeneous rule of mismatched kinds" do
+      given₄ `shouldBe` ()
+
+  describe "given₅" do
+    it "rewrites given class with a homogeneous heterogeneous-equality rule" do
+      given₅ `shouldBe` ()
