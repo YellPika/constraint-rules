@@ -1,0 +1,81 @@
+=== diagnostics ===
+test/golden/Intro/MultipleUnsolved/MultipleUnsolved.hs:46:51: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • Could not deduce ‘KnownNat (x * y)’
+        arising from a use of ‘natVal’
+      from the context: (KnownNat x, KnownNat y)
+        bound by the type signature for:
+                   multipleUnsolved :: forall (x :: GHC.Internal.TypeNats.Nat)
+                                              (y :: GHC.Internal.TypeNats.Nat) ->
+                                       (KnownNat x, KnownNat y) => Natural
+        at test/golden/Intro/MultipleUnsolved/MultipleUnsolved.hs:46:1-78
+      or from: Data.Constraint.Rule.Intro
+                 (Data.Constraint.Rule.RuleSpec
+                    (Data.Constraint.Rule.RuleName "MultipleUnsolved" "proof\8322")
+                    '[])
+        bound by a type expected by the context:
+                   Data.Constraint.Rule.Intro
+                     (Data.Constraint.Rule.RuleSpec
+                        (Data.Constraint.Rule.RuleName "MultipleUnsolved" "proof\8322")
+                        '[]) =>
+                   Natural
+        at test/golden/Intro/MultipleUnsolved/MultipleUnsolved.hs:46:50-78
+    • In the second argument of ‘withIntro’, namely
+        ‘(natVal (Proxy @(x * y + 5)))’
+      In the expression:
+        withIntro
+          (Proxy
+             @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "MultipleUnsolved" "proof\8322") '[]))
+          (natVal (Proxy @(x * y + 5)))
+      In an equation for ‘multipleUnsolved’:
+          multipleUnsolved x y
+            = withIntro
+                (Proxy
+                   @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "MultipleUnsolved" "proof\8322") '[]))
+                (natVal (Proxy @(x * y + 5)))
+   |
+46 | multipleUnsolved x y = withIntro $(spec 'proof₂) (natVal (Proxy @(x * y + 5)))
+   |                                                   ^^^^^^
+
+=== ghc exit === 0
+=== program ===
+fixture: test/golden/Intro/MultipleUnsolved/MultipleUnsolved.hs:46:51: error: [GHC-39999]
+    • Could not deduce ‘KnownNat (x * y)’
+        arising from a use of ‘natVal’
+      from the context: (KnownNat x, KnownNat y)
+        bound by the type signature for:
+                   multipleUnsolved :: forall (x :: GHC.Internal.TypeNats.Nat)
+                                              (y :: GHC.Internal.TypeNats.Nat) ->
+                                       (KnownNat x, KnownNat y) => Natural
+        at test/golden/Intro/MultipleUnsolved/MultipleUnsolved.hs:46:1-78
+      or from: Data.Constraint.Rule.Intro
+                 (Data.Constraint.Rule.RuleSpec
+                    (Data.Constraint.Rule.RuleName "MultipleUnsolved" "proof\8322")
+                    '[])
+        bound by a type expected by the context:
+                   Data.Constraint.Rule.Intro
+                     (Data.Constraint.Rule.RuleSpec
+                        (Data.Constraint.Rule.RuleName "MultipleUnsolved" "proof\8322")
+                        '[]) =>
+                   Natural
+        at test/golden/Intro/MultipleUnsolved/MultipleUnsolved.hs:46:50-78
+    • In the second argument of ‘withIntro’, namely
+        ‘(natVal (Proxy @(x * y + 5)))’
+      In the expression:
+        withIntro
+          (Proxy
+             @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "MultipleUnsolved" "proof\8322") '[]))
+          (natVal (Proxy @(x * y + 5)))
+      In an equation for ‘multipleUnsolved’:
+          multipleUnsolved x y
+            = withIntro
+                (Proxy
+                   @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "MultipleUnsolved" "proof\8322") '[]))
+                (natVal (Proxy @(x * y + 5)))
+(deferred type error)
+HasCallStack backtrace:
+  collectBacktraces, called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:169:13 in ghc-internal:GHC.Internal.Exception
+  toExceptionWithBacktrace, called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:89:42 in ghc-internal:GHC.Internal.Exception
+  throw, called at libraries/ghc-internal/src/GHC/Internal/Control/Exception/Base.hs:423:30 in ghc-internal:GHC.Internal.Control.Exception.Base
+
+
+=== program exit === 1

@@ -1,0 +1,15 @@
+=== diagnostics ===
+test/golden/Symbol/AppendDropNoSimpl/AppendDropNoSimpl.hs:32:17: warning: [GHC-83865] [-Wdeferred-type-errors]
+    • Couldn't match type ‘GHC.Internal.TypeLits.AppendSymbol
+                             (Take n "abcd") (Drop n "abcd")’
+                     with ‘"abcd"’
+      Expected: Proxy "abcd"
+        Actual: Proxy (Take n "abcd" ++ Drop n "abcd")
+    • In the expression: Proxy @(Take n "abcd" ++ Drop n "abcd")
+      In an equation for ‘appendDrop₂’:
+          appendDrop₂ n = Proxy @(Take n "abcd" ++ Drop n "abcd")
+   |
+32 | appendDrop₂ n = Proxy @(Take n "abcd" ++ Drop n "abcd")
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+=== ghc exit === 0

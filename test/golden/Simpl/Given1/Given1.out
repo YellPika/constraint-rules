@@ -1,0 +1,51 @@
+=== diagnostics ===
+test/golden/Simpl/Given1/Given1.hs:66:10: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • Could not deduce ‘Eq a’ arising from a use of ‘Dict’
+      from the context: Eq (Foo a)
+        bound by the type signature for:
+                   go :: forall a -> Eq (Foo a) => Dict (Eq a)
+        at test/golden/Simpl/Given1/Given1.hs:66:3-13
+      Possible fix:
+        add (Eq a) to the context of
+          the type signature for:
+            go :: forall a -> Eq (Foo a) => Dict (Eq a)
+    • In the expression: Dict
+      In an equation for ‘go’: go a = Dict
+      In an equation for ‘given₁’:
+          given₁
+            = withEq Int (testEq Int (go Int))
+            where
+                go :: forall a -> Eq (Foo a) => Dict (Eq a)
+                go a = Dict
+   |
+66 |   go a = Dict
+   |          ^^^^
+
+=== ghc exit === 0
+=== program ===
+fixture: test/golden/Simpl/Given1/Given1.hs:66:10: error: [GHC-39999]
+    • Could not deduce ‘Eq a’ arising from a use of ‘Dict’
+      from the context: Eq (Foo a)
+        bound by the type signature for:
+                   go :: forall a -> Eq (Foo a) => Dict (Eq a)
+        at test/golden/Simpl/Given1/Given1.hs:66:3-13
+      Possible fix:
+        add (Eq a) to the context of
+          the type signature for:
+            go :: forall a -> Eq (Foo a) => Dict (Eq a)
+    • In the expression: Dict
+      In an equation for ‘go’: go a = Dict
+      In an equation for ‘given₁’:
+          given₁
+            = withEq Int (testEq Int (go Int))
+            where
+                go :: forall a -> Eq (Foo a) => Dict (Eq a)
+                go a = Dict
+(deferred type error)
+HasCallStack backtrace:
+  collectBacktraces, called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:169:13 in ghc-internal:GHC.Internal.Exception
+  toExceptionWithBacktrace, called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:89:42 in ghc-internal:GHC.Internal.Exception
+  throw, called at libraries/ghc-internal/src/GHC/Internal/Control/Exception/Base.hs:423:30 in ghc-internal:GHC.Internal.Control.Exception.Base
+
+
+=== program exit === 1

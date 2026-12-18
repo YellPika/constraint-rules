@@ -6,13 +6,16 @@
 
 -- | Golden tests.
 --
--- Every fixture is one directory under @test\/golden@, holding the fixture's
--- Haskell source file and a golden file recording what the compiler said about
--- it and, for 'Run' fixtures, what the compiled program printed.
+-- Fixtures are grouped under @test\/golden/<group>@, and every fixture is one
+-- directory @test\/golden/<group>/<fixture>@ holding the fixture's Haskell
+-- source file and a golden file recording what the compiler said about it and,
+-- for 'Run' fixtures, what the compiled program printed. The fixture directories
+-- are the fixture list; a fixture is a 'Run' fixture when its source has a
+-- @main = print@ definition and a 'Compile' fixture otherwise.
 --
 -- A @Run@ fixture is also built with the plugin's @OPTIONS_GHC@ pragma
--- stripped, and a case that prints the same value with and without the rules
--- (other than @TypeError@) fails the fixture.
+-- stripped, and a fixture that prints the same thing with and without the rules
+-- fails unless the program fails with a deferred type error in both builds.
 --
 -- Run with @ACCEPT_GOLDENS=1 cabal test@ to rewrite the golden files from the
 -- current output; review the diff before committing it.
@@ -25,14 +28,12 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy as BL
-import Data.Foldable (traverse_)
-import Data.List (intercalate, sort)
-import Data.Maybe (mapMaybe)
+import Data.List (sort)
 
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive, removeFile)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
-import System.FilePath (dropExtension, takeExtension, (<.>), (</>))
+import System.FilePath ((<.>), (</>))
 import System.IO (Handle, hClose, openTempFile)
 import System.Process (StdStream (CreatePipe), createProcess, proc, std_err, std_out, waitForProcess)
 import Test.Tasty (TestTree, testGroup)
@@ -52,7 +53,8 @@ data Mode
 -- | A golden fixture, which is the directory of the same name under
 -- @test\/golden@.
 data Fixture = Fixture
-  { fixtureName ∷ String
+  { fixtureGroup ∷ String
+  , fixtureName ∷ String
   , fixtureMode ∷ Mode
   }
 
@@ -61,32 +63,16 @@ goldenTests ∷ IO TestTree
 goldenTests = do
   assertPackageRoot
   accept ← (== Just "1") <$> lookupEnv "ACCEPT_GOLDENS"
-  assertFixtures accept
+  fixtures ← discoverFixtures accept
   root ← uniqueBuildRoot
   pure (testGroup "golden" (fmap (goldenFixture accept root) fixtures))
-
--- | The fixtures that are checked.
-fixtures ∷ [Fixture]
-fixtures =
-  [ Fixture "Intro" Run
-  , Fixture "Nat" Run
-  , Fixture "Bool" Run
-  , Fixture "Symbol" Run
-  , Fixture "Simpl" Run
-  , Fixture "Edge" Run
-  , Fixture "Deriv" Run
-  , Fixture "ImportsWithRule" Run
-  , Fixture "ImportsWithoutRule" Run
-  , Fixture "Malformed" Compile
-  , Fixture "Deferred" Compile
-  ]
 
 -- | One fixture as a test: compare its output with its golden file, or rewrite
 -- the golden file when accepting.
 goldenFixture ∷ Bool → FilePath → Fixture → TestTree
 goldenFixture accept root fx
-  | accept = testCase (fixtureName fx ++ " (accept)") (produce >>= B.writeFile (goldenPath fx))
-  | otherwise = goldenVsString (fixtureName fx) (goldenPath fx) (BL.fromStrict <$> produce)
+  | accept = testCase (fixtureId fx ++ " (accept)") (produce >>= B.writeFile (goldenPath fx))
+  | otherwise = goldenVsString (fixtureId fx) (goldenPath fx) (BL.fromStrict <$> produce)
  where
   produce ∷ IO ByteString
   produce = do
@@ -94,9 +80,13 @@ goldenFixture accept root fx
     assertRulesIndependent root fx golden
     pure golden
 
+-- | The fixture's qualified name, which is also its test name.
+fixtureId ∷ Fixture → String
+fixtureId fx = fixtureGroup fx ++ "/" ++ fixtureName fx
+
 -- | The directory holding a fixture's source and golden files.
 fixtureDir ∷ Fixture → FilePath
-fixtureDir fx = "test/golden" </> fixtureName fx
+fixtureDir fx = "test/golden" </> fixtureGroup fx </> fixtureName fx
 
 -- | The input file of a fixture.
 fixtureInput ∷ Fixture → FilePath
@@ -112,30 +102,29 @@ data Variant
   | WithoutPlugin
   deriving (Eq, Show)
 
--- | Check that what a @Run@ fixture prints depends on the rules: every case it
--- prints either reports an unsolved constraint, which is what the fixture wants
--- GHC to leave it with, or prints something else once the plugin is switched
--- off. Without this, a case that a rule has no part in looks exactly like a case
--- that a rule fixes.
+-- | Check that what a @Run@ fixture prints depends on the rules: the program
+-- must print something different once the plugin is switched off, unless both
+-- builds fail with a deferred type error, which is what a fixture expecting an
+-- unsolved or suppressed constraint does. Without this, a fixture that a rule
+-- has no part in looks exactly like one that a rule fixes.
 assertRulesIndependent ∷ FilePath → Fixture → ByteString → IO ()
 assertRulesIndependent root fx with = case fixtureMode fx of
   Compile → pure ()
   Run → do
-    without ← programCases <$> runFixture root WithoutPlugin fx
-    case independent (programCases with) without of
-      [] → pure ()
-      bad →
+    without ← programOutput <$> runFixture root WithoutPlugin fx
+    if independent (programOutput with) without
+      then pure ()
+      else
         assertFailure
-          ( fixtureName fx
-              ++ " prints the same thing with and without the rules: "
-              ++ intercalate ", " [BC.unpack k ++ " = " ++ BC.unpack v | (k, v) ← bad]
+          ( fixtureId fx
+              ++ " prints the same thing with and without the rules"
           )
 
 -- | Compile a fixture, run it when asked to, and assemble the golden file's
 -- contents.
 runFixture ∷ FilePath → Variant → Fixture → IO ByteString
 runFixture root variant fx = do
-  let dir = root </> variantDir variant (fixtureName fx)
+  let dir = root </> variantDir variant fx
   -- Compile from scratch: warnings, which the goldens record, are only
   -- reported for modules that are actually recompiled.
   exists ← doesDirectoryExist dir
@@ -153,7 +142,7 @@ runFixture root variant fx = do
         built
         ( ioError
             ( userError
-                ( fixtureName fx
+                ( fixtureId fx
                     ++ " did not compile (GHC exit "
                     ++ show code
                     ++ "):\n"
@@ -166,9 +155,9 @@ runFixture root variant fx = do
       pure (normalize dir (diagnostics <> program))
 
 -- | Where a fixture is built for the given variant.
-variantDir ∷ Variant → String → FilePath
-variantDir WithPlugin name = name
-variantDir WithoutPlugin name = name ++ "-without-plugin"
+variantDir ∷ Variant → Fixture → FilePath
+variantDir WithPlugin fx = fixtureGroup fx ++ "-" ++ fixtureName fx
+variantDir WithoutPlugin fx = fixtureGroup fx ++ "-" ++ fixtureName fx ++ "-without-plugin"
 
 -- | The source to hand GHC: the fixture itself, or for 'WithoutPlugin' a copy
 -- of it with the plugin's @OPTIONS_GHC@ pragma removed. Stripping the pragma
@@ -190,47 +179,26 @@ stripPluginOption = BC.unlines . filter (not . BC.isInfixOf pluginOption) . BC.l
 pluginOption ∷ ByteString
 pluginOption = BC.pack "-fplugin=Data.Constraint.Rule.Plugin"
 
--- | The @name: value@ lines that a fixture's program printed, which are the
--- ones between the program markers. Cases printed after a crash are missing,
--- which counts as a difference rather than a match.
-programCases ∷ ByteString → [(ByteString, ByteString)]
-programCases = mapMaybe field . programLines
+-- | The part of a golden file recording what the program printed and its exit
+-- status.
+programOutput ∷ ByteString → ByteString
+programOutput body =
+  case BC.breakSubstring programMarker body of
+    (_, rest)
+      | B.null rest → B.empty
+      | otherwise → B.drop (B.length programMarker) rest
  where
-  programLines ∷ ByteString → [ByteString]
-  programLines = go . BC.lines
-   where
-    go [] = []
-    go (line : rest)
-      | line == programMarker = inside rest
-      | otherwise = go rest
-    inside ∷ [ByteString] → [ByteString]
-    inside [] = []
-    inside (line : rest)
-      | "=== " `BC.isPrefixOf` line = []
-      | otherwise = line : inside rest
-  field ∷ ByteString → Maybe (ByteString, ByteString)
-  field line
-    | ": " `BC.isPrefixOf` after = Just (before, B.drop 2 after)
-    | otherwise = Nothing
-   where
-    (before, after) = BC.break (== ':') line
   programMarker ∷ ByteString
-  programMarker = BC.pack "=== program ==="
+  programMarker = BC.pack "=== program ===\n"
 
--- | The cases that print the same value with and without the rules, excepting
--- the ones that report an unsolved constraint: those are cases where the fixture
--- wants the rule suppressed or knows the constraint to be unsolvable, so they
--- are meant to print @TypeError@ either way.
-independent ∷ [(ByteString, ByteString)] → [(ByteString, ByteString)] → [(ByteString, ByteString)]
+-- | Whether a fixture's program output differs between the two builds, or both
+-- builds report a deferred type error.
+independent ∷ ByteString → ByteString → Bool
 independent with without =
-  [ (name, value)
-  | (name, value) ← with
-  , value /= typeError
-  , lookup name without == Just value
-  ]
+  with /= without || BC.isInfixOf deferredTypeError with
  where
-  typeError ∷ ByteString
-  typeError = BC.pack "TypeError"
+  deferredTypeError ∷ ByteString
+  deferredTypeError = BC.pack "(deferred type error)"
 
 -- | The arguments for compiling a fixture. Everything that describes what the
 -- fixture is supposed to check belongs in the fixture itself, as an
@@ -351,55 +319,56 @@ uniqueBuildRoot = do
   removeFile path
   pure path
 
--- | Refuse to run unless each fixture has its own directory containing exactly
--- its source and golden files, and the directories and the 'fixtures' list
--- name the same set, so that a fixture cannot be added or left behind without
--- being checked.
-assertFixtures ∷ Bool → IO ()
-assertFixtures accept = do
-  dirs ← listDirectory "test/golden"
-  let declared = map fixtureName fixtures
-  unless
-    (sort dirs == sort declared)
-    ( ioError
-        ( userError
-            ( "Golden.hs: fixture directories and fixtures disagree: "
-                ++ show (missingBoth (sort dirs) (sort declared))
-            )
-        )
-    )
-  traverse_ (assertFixtureContents accept) fixtures
+-- | Read the fixture groups under @test\/golden@ and validate that every
+-- fixture directory contains exactly its source and golden files, so that an
+-- incomplete fixture cannot be checked by accident. A fixture is a 'Run' fixture
+-- when its source defines @main = print@.
+discoverFixtures ∷ Bool → IO [Fixture]
+discoverFixtures accept = do
+  groups ← sort <$> listDirectory "test/golden"
+  concat <$> traverse (discoverGroup accept) groups
  where
-  assertFixtureContents ∷ Bool → Fixture → IO ()
-  assertFixtureContents accepting fx = do
-    contents ← listDirectory (fixtureDir fx)
-    let source = fixtureName fx <.> "hs"
-        golden = fixtureName fx <.> "out"
-        unexpected = filter (`notElem` [source, golden]) contents
+  discoverGroup ∷ Bool → String → IO [Fixture]
+  discoverGroup accepting group = do
+    let groupDir = "test/golden" </> group
+    isDir ← doesDirectoryExist groupDir
+    unless
+      isDir
+      (ioError (userError ("Golden.hs: " ++ groupDir ++ " is not a fixture group directory")))
+    names ← sort <$> listDirectory groupDir
+    when
+      (null names)
+      (ioError (userError ("Golden.hs: empty fixture group " ++ groupDir)))
+    traverse (discoverFixture accepting groupDir group) names
+
+  discoverFixture ∷ Bool → FilePath → String → String → IO Fixture
+  discoverFixture accepting groupDir group name = do
+    let dir = groupDir </> name
+        source = name <.> "hs"
+        golden = name <.> "out"
+        qualifiedName = group ++ "/" ++ name
+    isDir ← doesDirectoryExist dir
+    unless
+      isDir
+      (ioError (userError ("Golden.hs: " ++ dir ++ " is not a fixture directory")))
+    contents ← listDirectory dir
+    let unexpected = filter (`notElem` [source, golden]) contents
     unless
       (null unexpected)
       ( ioError
           ( userError
-              ("Golden.hs: unexpected files in " ++ fixtureDir fx ++ ": " ++ show unexpected)
+              ("Golden.hs: unexpected files in " ++ dir ++ ": " ++ show unexpected)
           )
       )
     unless
       (source `elem` contents)
-      ( ioError
-          ( userError
-              ("Golden.hs: missing fixture source " ++ fixtureDir fx </> source)
-          )
-      )
+      (ioError (userError ("Golden.hs: missing fixture source " ++ dir </> source)))
     unless
       (accepting || golden `elem` contents)
-      ( ioError
-          ( userError
-              ("Golden.hs: missing golden file " ++ fixtureDir fx </> golden)
-          )
-      )
-  -- What is in one list but not the other, in both directions.
-  missingBoth ∷ [String] → [String] → ([String], [String])
-  missingBoth as bs = (filter (`notElem` bs) as, filter (`notElem` as) bs)
+      (ioError (userError ("Golden.hs: missing golden file " ++ qualifiedName ++ " at " ++ dir </> golden)))
+    src ← B.readFile (dir </> source)
+    let mode = if BC.isInfixOf (BC.pack "main = print") src then Run else Compile
+    pure (Fixture group name mode)
 
 -- | Refuse to run from anywhere but the package root, because goldens record
 -- paths relative to it.

@@ -1,0 +1,17 @@
+=== diagnostics ===
+test/golden/Malformed/MismatchedArg/MismatchedArg.hs:14:1: error:
+    Malformatted Use constraint:
+        Data.Constraint.Rule.Use
+          Data.Constraint.Rule.Intro
+          (Data.Constraint.Rule.RuleSpec
+             (Data.Constraint.Rule.RuleName
+                "Data.Constraint.Rule.Nat" "plusNat")
+             '[Data.Constraint.Rule.RuleArg GHC.Types.Int])
+    Expected an argument of type GHC.Internal.TypeNats.Nat
+    but GHC.Types.Int
+    has type *
+   |
+14 | mismatchedArg ∷ Use 'Intro ('RuleSpec ('RuleName "Data.Constraint.Rule.Nat" "plusNat") ('RuleArg Int ': '[])) ⇒ ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+=== ghc exit === 1

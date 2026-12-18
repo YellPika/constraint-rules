@@ -1,6 +1,0 @@
-=== diagnostics ===
-=== ghc exit === 0
-=== program ===
-leqTrue: IsTrue
-leqFalse: IsFalse
-=== program exit === 0
