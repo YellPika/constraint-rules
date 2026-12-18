@@ -194,7 +194,7 @@ replaceType lhs rhs ty
   | eqType lhs ty = rhs
   | Just (tc, tys) ← splitTyConApp_maybe ty =
       let tvs = tyConTyVars tc
-          tys' = zipWith (\_ t → replaceType lhs rhs t) tvs tys
+          tys' = map (replaceType lhs rhs) tys
        in mkTyConApp tc (zipWith (replaceKindArg tvs tys') [0 ..] tys')
   | Just (f, x) ← splitAppTy_maybe ty = mkAppTy (replaceType lhs rhs f) (replaceType lhs rhs x)
   | otherwise = ty
@@ -223,8 +223,8 @@ liftType co lhs rhs ty
   | eqType lhs ty = co
   | Just (tc, tys) ← splitTyConApp_maybe ty =
       let tvs = tyConTyVars tc
-          cos = zipWith (\_ t → liftType co lhs rhs t) tvs tys
-       in mkTyConAppCo Nominal tc (zipWith (fixKindCo tvs cos) [0 ..] cos)
+          cos' = map (liftType co lhs rhs) tys
+       in mkTyConAppCo Nominal tc (zipWith (fixKindCo tvs cos') [0 ..] cos')
   | Just (f, x) ← splitAppTy_maybe ty = mkAppCo (liftType co lhs rhs f) (liftType co lhs rhs x)
   | otherwise = mkNomReflCo ty
 
@@ -249,8 +249,8 @@ replaceKindArg tvs tys i arg = case dependents tvs i of
 -- | Coercion counterpart of 'replaceKindArg': the kind argument's coercion is
 -- the kind coercion of the rewritten dependent argument.
 fixKindCo ∷ [TyVar] → [Coercion] → Int → Coercion → Coercion
-fixKindCo tvs cos i coe = case dependents tvs i of
-  j : _ → mkKindCo (cos !! j)
+fixKindCo tvs cos' i coe = case dependents tvs i of
+  j : _ → mkKindCo (cos' !! j)
   [] → coe
 
 typeArgs ∷ TCvSubst → [Var] → Maybe [Type]

@@ -17,14 +17,14 @@ import Data.Constraint.Rule
 import Data.Constraint.Rule.Plugin.Definitions
 import Data.Constraint.Rule.Plugin.Equiv
 import Data.Constraint.Rule.Plugin.Message
-import Data.Constraint.Rule.Plugin.Prelude hiding (empty)
+import Data.Constraint.Rule.Plugin.Prelude
 
 import Control.Applicative (empty)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.Function (on)
 import Data.List (nub, sort, sortBy)
-import Data.Maybe (mapMaybe)
+import Data.Maybe (catMaybes, mapMaybe)
 import GHC.Core.TyCo.FVs (tyCoVarsOfTypesList)
 
 data Rule = Rule
@@ -93,16 +93,10 @@ findIgnored = mapMaybeM \ct → go (toSrcSpan (ctLocSpan (ctLoc ct))) (ctPred ct
   go _ _ = pure Nothing
 
 findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
-findSpecifiedRules = loop
+findSpecifiedRules cts = do
+  results ← traverse go cts
+  pure (catMaybes results, [ct | (ct, Nothing) ← zip cts results])
  where
-  loop [] = pure ([], [])
-  loop (ct : cts) = do
-    result ← go ct
-    (rules, cts') ← loop cts
-    pure $ case result of
-      Just rule → (rule : rules, cts')
-      Nothing → (rules, ct : cts')
-
   go ct@(ctPred → t@(UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]])) = runMaybeT do
     let spn = toSrcSpan (ctLocSpan (ctLoc ct))
     name ← MaybeT (lookupName spn md nm)

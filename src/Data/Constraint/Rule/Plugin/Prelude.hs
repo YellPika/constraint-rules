@@ -55,7 +55,6 @@ import GHC.Plugins as GHC (
   coercionKind,
   defaultPlugin,
   deserializeWithData,
-  empty,
   eqTyCon,
   exprType,
   extendTvSubstAndInScope,
@@ -80,7 +79,6 @@ import GHC.Plugins as GHC (
   mkModuleNameFS,
   mkNomReflCo,
   mkNumLitTy,
-  mkPrimEqPredRole,
   mkSingleAltCase,
   mkSubCo,
   mkSymCo,
@@ -98,7 +96,6 @@ import GHC.Plugins as GHC (
   promotedNilDataCon,
   purePlugin,
   quotes,
-  showSDocForUser,
   splitAppTy_maybe,
   splitCastTy_maybe,
   splitTyConApp,
@@ -129,7 +126,6 @@ import GHC.Tc.Plugin as GHC (
   newGiven,
   tcLookupClass,
   tcPluginIO,
-  tcPluginTrace,
   unsafeTcPluginTcM,
  )
 
@@ -145,7 +141,6 @@ import GHC.Tc.Types.Constraint as GHC (
   ctLocSpan,
   ctPred,
   mkNonCanonical,
-  pprCtLoc,
  )
 
 import GHC.Tc.Utils.Monad as GHC (
@@ -163,12 +158,10 @@ import GHC.Core.Class as GHC (classSCSelId)
 import GHC.Core.Predicate as GHC (
   getClassPredTys_maybe,
   getEqPredRole,
-  getEqPredTys,
   isEqPrimPred,
   mkClassPred,
  )
 import GHC.Core.TyCo.Compare as GHC (eqType)
-import GHC.Core.TyCo.Rep as GHC (TyLit (..))
 import GHC.Core.TyCo.Subst as GHC (Subst, emptySubst)
 import GHC.Core.Type as GHC (pattern ManyTy)
 import GHC.Data.Maybe as GHC (MaybeErr (..))

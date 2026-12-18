@@ -27,19 +27,9 @@ newMessages = do
   let ?messages = ref
   pure Dict
 
-addErrorMessage ∷ Messages ⇒ SDoc → TcPluginM ()
-addErrorMessage doc = do
-  spn ← getSrcSpanM
-  addErrorMessageAt spn doc
-
 addErrorMessageAt ∷ Messages ⇒ SrcSpan → SDoc → TcPluginM ()
 addErrorMessageAt spn doc =
   tcPluginIO (modifyIORef' ?messages (first ((spn, doc) :)))
-
-addWarningMessage ∷ Messages ⇒ SDoc → TcPluginM ()
-addWarningMessage doc = do
-  spn ← getSrcSpanM
-  addWarningMessageAt spn doc
 
 addWarningMessageAt ∷ Messages ⇒ SrcSpan → SDoc → TcPluginM ()
 addWarningMessageAt spn doc =

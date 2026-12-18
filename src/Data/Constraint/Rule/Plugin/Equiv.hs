@@ -15,7 +15,7 @@ module Data.Constraint.Rule.Plugin.Equiv (
   matchAny,
 ) where
 
-import Data.Constraint.Rule.Plugin.Prelude hiding (empty)
+import Data.Constraint.Rule.Plugin.Prelude
 
 import Control.Applicative (Alternative (..))
 import Control.Monad (guard, zipWithM)
@@ -26,7 +26,7 @@ import Data.Constraint (Dict (..))
 import Data.Foldable (asum, toList)
 import Data.List.NonEmpty (NonEmpty (..), head)
 import Data.Maybe (isJust)
-import Prelude hiding (head, reverse)
+import Prelude hiding (head)
 
 type Equalities = (?equalities ∷ [Coercion])
 
