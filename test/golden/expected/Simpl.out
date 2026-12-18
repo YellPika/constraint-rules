@@ -1,29 +1,29 @@
 === diagnostics ===
-test/golden/input/Simpl.hs:60:11: warning: [GHC-83865] [-Wdeferred-type-errors]
+test/golden/input/Simpl.hs:103:11: warning: [GHC-83865] [-Wdeferred-type-errors]
     • Couldn't match type ‘Foo Int’ with ‘Int’
       Expected: Maybe Int
         Actual: Maybe (Foo Int)
     • In the expression: Nothing @(Foo Int)
       In an equation for ‘wanted₁’: wanted₁ = Nothing @(Foo Int)
-   |
-60 | wanted₁ = Nothing @(Foo Int)
-   |           ^^^^^^^^^^^^^^^^^^
+    |
+103 | wanted₁ = Nothing @(Foo Int)
+    |           ^^^^^^^^^^^^^^^^^^
 
-test/golden/input/Simpl.hs:72:29: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Simpl.hs:115:29: warning: [GHC-39999] [-Wdeferred-type-errors]
     • No instance for ‘Eq (Foo Int)’ arising from a use of ‘Dict’
     • In the second argument of ‘testEq’, namely ‘Dict’
       In the expression: testEq @(Foo Int) Dict
       In an equation for ‘wanted₄’: wanted₄ = testEq @(Foo Int) Dict
-   |
-72 | wanted₄ = testEq @(Foo Int) Dict
-   |                             ^^^^
+    |
+115 | wanted₄ = testEq @(Foo Int) Dict
+    |                             ^^^^
 
-test/golden/input/Simpl.hs:88:8: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Simpl.hs:131:8: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘Eq a’ arising from a use of ‘Dict’
       from the context: Eq (Foo a)
         bound by the type signature for:
                    go :: forall a. Eq (Foo a) => Dict (Eq a)
-        at test/golden/input/Simpl.hs:87:3-31
+        at test/golden/input/Simpl.hs:130:3-31
       Possible fix:
         add (Eq a) to the context of
           the type signature for:
@@ -36,11 +36,11 @@ test/golden/input/Simpl.hs:88:8: warning: [GHC-39999] [-Wdeferred-type-errors]
             where
                 go :: Eq (Foo a) => Dict (Eq a)
                 go = Dict
-   |
-88 |   go = Dict
-   |        ^^^^
+    |
+131 |   go = Dict
+    |        ^^^^
 
-test/golden/input/Simpl.hs:108:24: warning: [GHC-83865] [-Wdeferred-type-errors]
+test/golden/input/Simpl.hs:151:24: warning: [GHC-83865] [-Wdeferred-type-errors]
     • Couldn't match type ‘Foo (Foo (Foo Int))’ with ‘Int’
       Expected: Dict (Eq Int)
         Actual: Dict (Eq (Foo (Foo (Foo Int))))
@@ -50,10 +50,10 @@ test/golden/input/Simpl.hs:108:24: warning: [GHC-83865] [-Wdeferred-type-errors]
       In an equation for ‘nested₁’:
           nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int)))))
     |
-108 | nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int)))))
+151 | nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int)))))
     |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-test/golden/input/Simpl.hs:119:32: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Simpl.hs:162:32: warning: [GHC-39999] [-Wdeferred-type-errors]
     • No instance for ‘Eq (Bar Int)’ arising from a use of ‘Dict’
     • In the second argument of ‘testEq’, namely
         ‘(Dict @(Eq (Foo Int)))’
@@ -61,10 +61,10 @@ test/golden/input/Simpl.hs:119:32: warning: [GHC-39999] [-Wdeferred-type-errors]
       In an equation for ‘multiple₁’:
           multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
     |
-119 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
+162 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
     |                                ^^^^
 
-test/golden/input/Simpl.hs:119:32: warning: [GHC-83865] [-Wdeferred-type-errors]
+test/golden/input/Simpl.hs:162:32: warning: [GHC-83865] [-Wdeferred-type-errors]
     • Couldn't match type: Foo Int
                      with: Bar Int
       Expected: Dict (Eq (Bar Int))
@@ -75,7 +75,7 @@ test/golden/input/Simpl.hs:119:32: warning: [GHC-83865] [-Wdeferred-type-errors]
       In an equation for ‘multiple₁’:
           multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
     |
-119 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
+162 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
     |                                ^^^^^^^^^^^^^^^^^^^^
 
 === ghc exit === 0

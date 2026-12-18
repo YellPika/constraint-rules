@@ -9,7 +9,7 @@ test/golden/input/Nat.hs:1:1: warning: [GHC-39999] [-Wdeferred-type-errors]
                                  (n :: GHC.Internal.TypeNats.Nat).
                           (KnownNat m, KnownNat n) =>
                           Dict (KnownNat (If b m n))
-      at test/golden/input/Nat.hs:89:1-70
+      at test/golden/input/Nat.hs:108:1-70
     or from: (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n),
               Data.Constraint.Rule.Plugin.Runtime.Cached 0)
       bound by a quantified context at test/golden/input/Nat.hs:1:1
@@ -26,16 +26,16 @@ test/golden/input/Nat.hs:1:1: warning: [GHC-39999] [-Wdeferred-type-errors]
 1 | {-# LANGUAGE AllowAmbiguousTypes #-}
   | ^
 
-test/golden/input/Nat.hs:54:21: warning: [GHC-64725] [-Wdeferred-type-errors]
+test/golden/input/Nat.hs:73:21: warning: [GHC-64725] [-Wdeferred-type-errors]
     • Cannot satisfy: 3 <= x
     • In the expression: natVal (Proxy @(x - 3))
       In an equation for ‘natMinusNoPremise’:
           natMinusNoPremise = natVal (Proxy @(x - 3))
    |
-54 | natMinusNoPremise = natVal (Proxy @(x - 3))
+73 | natMinusNoPremise = natVal (Proxy @(x - 3))
    |                     ^^^^^^
 
-test/golden/input/Nat.hs:97:19: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Nat.hs:116:19: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownBool (x == 5)’
         arising from a use of ‘isBool’
       from the context: (KnownNat x, NoIntro EqualNatRule)
@@ -43,12 +43,12 @@ test/golden/input/Nat.hs:97:19: warning: [GHC-39999] [-Wdeferred-type-errors]
                    natEqSuppressed :: forall (x :: GHC.Internal.TypeNats.Nat).
                                       (KnownNat x, NoIntro EqualNatRule) =>
                                       IsBool (x == 5)
-        at test/golden/input/Nat.hs:96:1-75
+        at test/golden/input/Nat.hs:115:1-75
     • In the expression: isBool
       In an equation for ‘natEqSuppressed’: natEqSuppressed = isBool
-   |
-97 | natEqSuppressed = isBool
-   |                   ^^^^^^
+    |
+116 | natEqSuppressed = isBool
+    |                   ^^^^^^
 
 === ghc exit === 0
 === program ===

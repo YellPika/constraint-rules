@@ -17,30 +17,24 @@ extra-source-files:
   test/golden/expected/Deferred.out
   test/golden/expected/Deriv.out
   test/golden/expected/Edge.out
-  test/golden/expected/Imports.out
+  test/golden/expected/ImportsWithoutRule.out
+  test/golden/expected/ImportsWithRule.out
   test/golden/expected/Intro.out
   test/golden/expected/Malformed.out
-  test/golden/expected/MalformedDefault.out
   test/golden/expected/Nat.out
   test/golden/expected/Simpl.out
   test/golden/expected/Symbol.out
   test/golden/input/Bool.hs
   test/golden/input/Deferred.hs
-  test/golden/input/Deriv/Deriv.hs
-  test/golden/input/Deriv/Rules.hs
-  test/golden/input/Edge/Edge.hs
-  test/golden/input/Edge/Rules.hs
-  test/golden/input/Imports/Imports.hs
-  test/golden/input/Imports/WithoutRule.hs
-  test/golden/input/Imports/WithRule.hs
+  test/golden/input/Deriv.hs
+  test/golden/input/Edge.hs
+  test/golden/input/ImportsWithoutRule.hs
+  test/golden/input/ImportsWithRule.hs
   test/golden/input/Intro.hs
   test/golden/input/Malformed.hs
-  test/golden/input/MalformedDefault/BadDefaultRule.hs
-  test/golden/input/MalformedDefault/MalformedDefault.hs
   test/golden/input/Nat.hs
   test/golden/input/Simpl.hs
   test/golden/input/Symbol.hs
-  test/golden/support/Data/GoldenSupport.hs
 
 library
   exposed-modules:

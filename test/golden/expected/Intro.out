@@ -1,5 +1,5 @@
 === diagnostics ===
-test/golden/input/Intro.hs:52:28: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Intro.hs:82:28: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownNat (x + 5)’
         arising from a use of ‘natVal’
       from the context: KnownNat x
@@ -7,15 +7,15 @@ test/golden/input/Intro.hs:52:28: warning: [GHC-39999] [-Wdeferred-type-errors]
                    annotatedRuleNeedsImport :: forall (x :: GHC.Internal.TypeNats.Nat).
                                                KnownNat x =>
                                                Natural
-        at test/golden/input/Intro.hs:51:1-52
+        at test/golden/input/Intro.hs:81:1-52
     • In the expression: natVal (Proxy @(x + 5))
       In an equation for ‘annotatedRuleNeedsImport’:
           annotatedRuleNeedsImport = natVal (Proxy @(x + 5))
    |
-52 | annotatedRuleNeedsImport = natVal (Proxy @(x + 5))
+82 | annotatedRuleNeedsImport = natVal (Proxy @(x + 5))
    |                            ^^^^^^
 
-test/golden/input/Intro.hs:64:18: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Intro.hs:94:18: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownNat ((x + y) + 5)’
         arising from a use of ‘natVal’
       from the context: (KnownNat x, KnownNat y)
@@ -24,15 +24,15 @@ test/golden/input/Intro.hs:64:18: warning: [GHC-39999] [-Wdeferred-type-errors]
                                             (y :: GHC.Internal.TypeNats.Nat).
                                      (KnownNat x, KnownNat y) =>
                                      Natural
-        at test/golden/input/Intro.hs:63:1-58
+        at test/golden/input/Intro.hs:93:1-58
     • In the expression: natVal (Proxy @(x + y + 5))
       In an equation for ‘nestedUnsolved’:
           nestedUnsolved = natVal (Proxy @(x + y + 5))
    |
-64 | nestedUnsolved = natVal (Proxy @(x + y + 5))
+94 | nestedUnsolved = natVal (Proxy @(x + y + 5))
    |                  ^^^^^^
 
-test/golden/input/Intro.hs:73:47: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Intro.hs:103:47: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownNat (x * y)’
         arising from a use of ‘natVal’
       from the context: (KnownNat x, KnownNat y)
@@ -41,7 +41,7 @@ test/golden/input/Intro.hs:73:47: warning: [GHC-39999] [-Wdeferred-type-errors]
                                               (y :: GHC.Internal.TypeNats.Nat).
                                        (KnownNat x, KnownNat y) =>
                                        Natural
-        at test/golden/input/Intro.hs:72:1-60
+        at test/golden/input/Intro.hs:102:1-60
       or from: Data.Constraint.Rule.Intro
                  (Data.Constraint.Rule.RuleSpec
                     (Data.Constraint.Rule.RuleName "Intro" "proof\8322") '[])
@@ -50,7 +50,7 @@ test/golden/input/Intro.hs:73:47: warning: [GHC-39999] [-Wdeferred-type-errors]
                      (Data.Constraint.Rule.RuleSpec
                         (Data.Constraint.Rule.RuleName "Intro" "proof\8322") '[]) =>
                    Natural
-        at test/golden/input/Intro.hs:73:46-74
+        at test/golden/input/Intro.hs:103:46-74
     • In the second argument of ‘withIntro’, namely
         ‘(natVal (Proxy @(x * y + 5)))’
       In the expression:
@@ -64,9 +64,9 @@ test/golden/input/Intro.hs:73:47: warning: [GHC-39999] [-Wdeferred-type-errors]
                 (Proxy
                    @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "Intro" "proof\8322") '[]))
                 (natVal (Proxy @(x * y + 5)))
-   |
-73 | multipleUnsolved = withIntro $(spec 'proof₂) (natVal (Proxy @(x * y + 5)))
-   |                                               ^^^^^^
+    |
+103 | multipleUnsolved = withIntro $(spec 'proof₂) (natVal (Proxy @(x * y + 5)))
+    |                                               ^^^^^^
 
 === ghc exit === 0
 === program ===

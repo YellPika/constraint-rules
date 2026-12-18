@@ -16,16 +16,16 @@
   `NoIntro` and `NoSimpl` suppression of them.
 * Document that an annotated rule is collected only where its name is in
   scope, so an explicit import list that omits it also omits the rule.
-* Add test coverage for `Deriv` rules, `NoDeriv` suppression, the default
+* Add test coverage for `Deriv` rules and their explicit override of `NoDeriv`, the default
   rules in "Data.Constraint.Rule.Nat" and "Data.Constraint.Rule.Bool",
   kind-polymorphic rules with heterogeneous equalities, malformed-rule
   diagnostics, the cache that stops self-matching rules, local
   `ignoreIntro`/`ignoreSimpl` suppression, and explicit-before-default rule
   precedence. The coverage is golden rather than asserted: each fixture under
-  `test/golden/input` is a Haskell file compiled by GHC, and its golden file
-  under `test/golden/expected` records the diagnostics the compiler printed
-  and, for fixtures with a `main`, what the program printed. Accept new
-  goldens with `ACCEPT_GOLDENS=1 cabal test` and review the diff.
+  one Haskell file per fixture under `test/golden/input` is compiled by GHC,
+  and its golden file under `test/golden/expected` records the diagnostics the
+  compiler printed and, for fixtures with a `main`, what the program printed.
+  Accept new goldens with `ACCEPT_GOLDENS=1 cabal test` and review the diff.
 * Add a general `ordCond` rule for `KnownBool (OrdCond o b c d)` and a
   `KnownOrdering` class with a `cmpNat` rule for
   `KnownOrdering (CmpNat m n)`. These replace the specialised `lessEqualNat`

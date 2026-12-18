@@ -18,18 +18,37 @@
 -- constraint that the rule leaves to GHC.
 module Nat (main) where
 
+import Control.Exception (SomeException (SomeException), evaluate, try)
 import Data.Constraint (Dict (Dict), withDict)
 import Data.Constraint.Nat (Gcd, Lcm)
 import Data.Constraint.Rule (NoIntro)
 import Data.Constraint.Rule.Bool
 import Data.Constraint.Rule.Nat
 import Data.Constraint.Rule.TH (ref)
-import Data.GoldenSupport (observe)
 import Data.Proxy (Proxy (..))
 import Data.Type.Bool (If)
 import Data.Type.Equality (type (==))
+import Data.Typeable (typeOf)
 import GHC.TypeNats (CmpNat, Div, KnownNat, Mod, natVal, type (*), type (+), type (-), type (<=), type (<=?))
 import Numeric.Natural (Natural)
+
+-- | Print a label with either the value of an expression or, when evaluating
+-- it throws, the type of the exception. Deferred type errors let an unsolved
+-- constraint show up as a failure of that one expression rather than a crash.
+observe ∷ ∀ a. Show a ⇒ String → a → IO ()
+observe label action = do
+  r ←
+    try @SomeException
+      ( do
+          x ← evaluate action
+          evaluate (force (label ++ ": " ++ show x))
+      )
+  putStrLn $ case r of
+    Right line → line
+    Left (SomeException e) → label ++ ": " ++ show (typeOf e)
+ where
+  force ∷ String → String
+  force line = length line `seq` line
 
 -- | @plusNat@ solves @KnownNat (x + 5)@.
 natPlus ∷ ∀ x. KnownNat x ⇒ Natural

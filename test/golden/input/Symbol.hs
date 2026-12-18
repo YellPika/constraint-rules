@@ -24,15 +24,34 @@
 -- erased coercion cannot be forced at runtime, so those cases are not printed.
 module Symbol (main) where
 
+import Control.Exception (SomeException (SomeException), evaluate, try)
 import Data.Constraint.Rule (NoIntro, NoSimpl)
 import Data.Constraint.Rule.Symbol
 import Data.Constraint.Rule.TH (ref)
 import Data.Constraint.Symbol (Drop, Length, Take, type (++))
-import Data.GoldenSupport (observe)
 import Data.Proxy (Proxy (Proxy))
+import Data.Typeable (typeOf)
 import GHC.TypeLits (KnownSymbol, Symbol, symbolVal)
 import GHC.TypeNats (KnownNat, Nat, natVal)
 import Numeric.Natural (Natural)
+
+-- | Print a label with either the value of an expression or, when evaluating
+-- it throws, the type of the exception. Deferred type errors let an unsolved
+-- constraint show up as a failure of that one expression rather than a crash.
+observe ∷ ∀ a. Show a ⇒ String → a → IO ()
+observe label action = do
+  r ←
+    try @SomeException
+      ( do
+          x ← evaluate action
+          evaluate (force (label ++ ": " ++ show x))
+      )
+  putStrLn $ case r of
+    Right line → line
+    Left (SomeException e) → label ++ ": " ++ show (typeOf e)
+ where
+  force ∷ String → String
+  force line = length line `seq` line
 
 -- | @appendSymbol@ solves @KnownSymbol ("ab" ++ a)@.
 append ∷ ∀ a. KnownSymbol a ⇒ String

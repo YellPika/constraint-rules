@@ -1,5 +1,5 @@
 === diagnostics ===
-test/golden/input/Bool.hs:51:17: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Bool.hs:70:17: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownBool (Not b)’
         arising from a use of ‘isBool’
       from the context: (KnownBool b, NoIntro NotBoolRule)
@@ -7,11 +7,11 @@ test/golden/input/Bool.hs:51:17: warning: [GHC-39999] [-Wdeferred-type-errors]
                    notSuppressed :: forall (b :: Bool).
                                     (KnownBool b, NoIntro NotBoolRule) =>
                                     IsBool (Not b)
-        at test/golden/input/Bool.hs:50:1-72
+        at test/golden/input/Bool.hs:69:1-72
     • In the expression: isBool
       In an equation for ‘notSuppressed’: notSuppressed = isBool
    |
-51 | notSuppressed = isBool
+70 | notSuppressed = isBool
    |                 ^^^^^^
 
 === ghc exit === 0

@@ -21,14 +21,44 @@
 -- unsound evidence, so the two are told apart.
 module Intro (main) where
 
+import Control.Exception (Exception, SomeException (SomeException), evaluate, throw, try)
 import Data.Constraint (Dict (Dict), evidence)
 import Data.Constraint.Nat (plusNat, timesNat)
 import Data.Constraint.Rule (RuleUsage (Intro), withIntro)
 import Data.Constraint.Rule.TH (spec)
-import Data.GoldenSupport (badProof, observe)
 import Data.Proxy (Proxy (Proxy))
+import Data.Typeable (typeOf)
 import GHC.TypeNats (KnownNat, natVal, type (*), type (+))
 import Numeric.Natural (Natural)
+
+-- | Evidence that was fabricated on purpose, to check that the evidence a rule
+-- produces is really the rule's own.
+data BadProof = BadProof
+  deriving Show
+
+instance Exception BadProof
+
+-- | A value that throws when evaluated.
+badProof ∷ a
+badProof = throw BadProof
+
+-- | Print a label with either the value of an expression or, when evaluating
+-- it throws, the type of the exception. Deferred type errors let an unsolved
+-- constraint show up as a failure of that one expression rather than a crash.
+observe ∷ ∀ a. Show a ⇒ String → a → IO ()
+observe label action = do
+  r ←
+    try @SomeException
+      ( do
+          x ← evaluate action
+          evaluate (force (label ++ ": " ++ show x))
+      )
+  putStrLn $ case r of
+    Right line → line
+    Left (SomeException e) → label ++ ": " ++ show (typeOf e)
+ where
+  force ∷ String → String
+  force line = length line `seq` line
 
 -- | A rule for @KnownNat (m + n)@ whose evidence throws when used.
 proof₁ ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m + n))

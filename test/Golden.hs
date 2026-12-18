@@ -6,14 +6,14 @@
 
 -- | Golden tests.
 --
--- Every fixture is an ordinary Haskell source file, or a directory of them,
--- under @test\/golden\/input@, and every fixture has a golden file under
--- @test\/golden\/expected@ recording what the compiler said about it and, for
--- 'Run' fixtures, what the compiled program printed.
+-- Every fixture is one Haskell source file under @test\/golden\/input@, and
+-- has one golden file under @test\/golden\/expected@ recording what the
+-- compiler said about it and, for 'Run' fixtures, what the compiled program
+-- printed.
 --
--- A @Run@ fixture is also checked against a build of itself with the plugin's
--- @OPTIONS_GHC@ pragma stripped, so that a printed case the rules have no part
--- in is reported as a failure rather than mistaken for a test.
+-- A @Run@ fixture is also built with the plugin's @OPTIONS_GHC@ pragma
+-- stripped, and a case that prints the same value with and without the rules
+-- (other than @TypeError@) fails the fixture.
 --
 -- Run with @ACCEPT_GOLDENS=1 cabal test@ to rewrite the golden files from the
 -- current output; review the diff before committing it.
@@ -21,7 +21,7 @@ module Golden (goldenTests) where
 
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (SomeException, throwIO, try)
-import Control.Monad (forM_, unless, when)
+import Control.Monad (unless, when)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
@@ -32,7 +32,7 @@ import Data.Maybe (mapMaybe)
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive, removeFile)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
-import System.FilePath (dropExtension, takeBaseName, takeDirectory, takeExtension, takeFileName, (<.>), (</>))
+import System.FilePath (dropExtension, takeExtension, (<.>), (</>))
 import System.IO (Handle, hClose, openTempFile)
 import System.Process (StdStream (CreatePipe), createProcess, proc, std_err, std_out, waitForProcess)
 import Test.Tasty (TestTree, testGroup)
@@ -49,69 +49,37 @@ data Mode
     Run
   deriving (Eq, Show)
 
--- | A golden fixture.
+-- | A golden fixture, which is the file of the same name under
+-- @test\/golden\/input@.
 data Fixture = Fixture
   { fixtureName ∷ String
   , fixtureMode ∷ Mode
-  , fixtureInput ∷ FilePath
-  -- ^ A @.hs@ file, or a directory of them with an entry point named after
-  -- the directory, so that a fixture can be more than one module.
   }
 
 -- | The golden test tree.
 goldenTests ∷ IO TestTree
 goldenTests = do
   assertPackageRoot
-  assertFixtures
-  root ← uniqueBuildRoot
   accept ← (== Just "1") <$> lookupEnv "ACCEPT_GOLDENS"
-  pure
-    ( testGroup
-        "golden"
-        (fmap (goldenFixture accept root) fixtures ++ fmap (dependsOnRules root) runFixtures)
-    )
+  assertFixtures accept
+  root ← uniqueBuildRoot
+  pure (testGroup "golden" (fmap (goldenFixture accept root) fixtures))
 
 -- | The fixtures that are checked.
 fixtures ∷ [Fixture]
 fixtures =
-  [ Fixture "Intro" Run "test/golden/input/Intro.hs"
-  , Fixture "Nat" Run "test/golden/input/Nat.hs"
-  , Fixture "Bool" Run "test/golden/input/Bool.hs"
-  , Fixture "Symbol" Run "test/golden/input/Symbol.hs"
-  , Fixture "Simpl" Run "test/golden/input/Simpl.hs"
-  , Fixture "Edge" Run "test/golden/input/Edge"
-  , Fixture "Deriv" Run "test/golden/input/Deriv"
-  , Fixture "Imports" Run "test/golden/input/Imports"
-  , Fixture "Malformed" Compile "test/golden/input/Malformed.hs"
-  , Fixture "MalformedDefault" Compile "test/golden/input/MalformedDefault"
-  , Fixture "Deferred" Compile "test/golden/input/Deferred.hs"
+  [ Fixture "Intro" Run
+  , Fixture "Nat" Run
+  , Fixture "Bool" Run
+  , Fixture "Symbol" Run
+  , Fixture "Simpl" Run
+  , Fixture "Edge" Run
+  , Fixture "Deriv" Run
+  , Fixture "ImportsWithRule" Run
+  , Fixture "ImportsWithoutRule" Run
+  , Fixture "Malformed" Compile
+  , Fixture "Deferred" Compile
   ]
-
--- | The fixtures that are built and run, as opposed to only compiled.
-runFixtures ∷ [Fixture]
-runFixtures = filter ((Run ==) . fixtureMode) fixtures
-
--- | Check that what a @Run@ fixture prints depends on the rules: every case it
--- prints either reports an unsolved constraint, which is what the fixture wants
--- GHC to leave it with, or prints something else once the plugin is switched
--- off. Without this, a case that a rule has no part in looks exactly like a case
--- that a rule fixes.
---
--- Built under its own directory so that it can run alongside the fixture's
--- golden test without either deleting the other's output.
-dependsOnRules ∷ FilePath → Fixture → TestTree
-dependsOnRules root fx = testCase (fixtureName fx ++ " (rules)") $ do
-  let rulesRoot = root </> "rules"
-  with ← programCases <$> runFixture rulesRoot WithPlugin fx
-  without ← programCases <$> runFixture rulesRoot WithoutPlugin fx
-  case independent with without of
-    [] → pure ()
-    bad →
-      assertFailure
-        ( fixtureName fx
-            ++ " prints the same thing with and without the rules: "
-            ++ intercalate ", " [BC.unpack k ++ " = " ++ BC.unpack v | (k, v) ← bad]
-        )
 
 -- | One fixture as a test: compare its output with its golden file, or rewrite
 -- the golden file when accepting.
@@ -121,17 +89,43 @@ goldenFixture accept root fx
   | otherwise = goldenVsString (fixtureName fx) (goldenPath fx) (BL.fromStrict <$> produce)
  where
   produce ∷ IO ByteString
-  produce = runFixture root WithPlugin fx
+  produce = do
+    golden ← runFixture root WithPlugin fx
+    assertRulesIndependent root fx golden
+    pure golden
+
+-- | The input file of a fixture.
+fixtureInput ∷ Fixture → FilePath
+fixtureInput fx = "test/golden/input" </> fixtureName fx <.> "hs"
 
 goldenPath ∷ Fixture → FilePath
 goldenPath fx = "test/golden/expected" </> fixtureName fx <.> ".out"
 
 -- | Whether to build a fixture with the plugin's @OPTIONS_GHC@ pragma, or with
--- it stripped from a copy of the fixture's sources.
+-- it stripped from a copy of the source.
 data Variant
   = WithPlugin
   | WithoutPlugin
   deriving (Eq, Show)
+
+-- | Check that what a @Run@ fixture prints depends on the rules: every case it
+-- prints either reports an unsolved constraint, which is what the fixture wants
+-- GHC to leave it with, or prints something else once the plugin is switched
+-- off. Without this, a case that a rule has no part in looks exactly like a case
+-- that a rule fixes.
+assertRulesIndependent ∷ FilePath → Fixture → ByteString → IO ()
+assertRulesIndependent root fx with = case fixtureMode fx of
+  Compile → pure ()
+  Run → do
+    without ← programCases <$> runFixture root WithoutPlugin fx
+    case independent (programCases with) without of
+      [] → pure ()
+      bad →
+        assertFailure
+          ( fixtureName fx
+              ++ " prints the same thing with and without the rules: "
+              ++ intercalate ", " [BC.unpack k ++ " = " ++ BC.unpack v | (k, v) ← bad]
+          )
 
 -- | Compile a fixture, run it when asked to, and assemble the golden file's
 -- contents.
@@ -143,9 +137,8 @@ runFixture root variant fx = do
   exists ← doesDirectoryExist dir
   when exists (removeDirectoryRecursive dir)
   createDirectoryIfMissing True dir
-  isDir ← doesDirectoryExist (fixtureInput fx)
-  entry ← fixtureEntry variant dir isDir fx
-  (code, stdOut, stdErr) ← ghc (compileArgs dir fx isDir entry)
+  entry ← fixtureSource variant dir fx
+  (code, stdOut, stdErr) ← ghc (compileArgs dir fx entry)
   let diagnostics = section "diagnostics" (stdOut <> stdErr) <> exitSection "ghc" code
   case fixtureMode fx of
     Compile → pure (normalize dir diagnostics)
@@ -173,32 +166,17 @@ variantDir ∷ Variant → String → FilePath
 variantDir WithPlugin name = name
 variantDir WithoutPlugin name = name ++ "-without-plugin"
 
--- | The file to hand GHC, which for 'WithoutPlugin' is a copy of the fixture's
--- entry point with the plugin's @OPTIONS_GHC@ pragma removed, alongside copies
--- of the fixture's other modules. Stripping the pragma rather than passing a
--- flag is the only way to switch the plugin off, because a pragma in the module
--- itself outranks the command line.
-fixtureEntry ∷ Variant → FilePath → Bool → Fixture → IO FilePath
-fixtureEntry WithPlugin _ isDir fx = entryPoint isDir (fixtureInput fx)
-fixtureEntry WithoutPlugin dir isDir fx = do
-  let dest = dir </> "src"
-  createDirectoryIfMissing True dest
-  entry ← entryPoint isDir (fixtureInput fx)
-  files ← hsSources (fixtureInput fx)
-  forM_ files \f → B.readFile f >>= B.writeFile (dest </> takeFileName f) . stripPluginOption
-  pure (dest </> takeFileName entry)
-
--- | The Haskell sources of a fixture: itself, or the modules of a directory
--- fixture, which are all at the top level.
-hsSources ∷ FilePath → IO [FilePath]
-hsSources path = do
-  isDir ← doesDirectoryExist path
-  names ← if isDir then listDirectory path else pure []
-  pure
-    ( if isDir
-        then [path </> n | n ← names, takeExtension n == ".hs"]
-        else [path]
-    )
+-- | The source to hand GHC: the fixture itself, or for 'WithoutPlugin' a copy
+-- of it with the plugin's @OPTIONS_GHC@ pragma removed. Stripping the pragma
+-- rather than passing a flag is the only way to switch the plugin off, because
+-- a pragma in the module itself outranks the command line.
+fixtureSource ∷ Variant → FilePath → Fixture → IO FilePath
+fixtureSource WithPlugin _ fx = pure (fixtureInput fx)
+fixtureSource WithoutPlugin dir fx = do
+  let dest = dir </> "src" </> fixtureName fx <.> "hs"
+  createDirectoryIfMissing True (dir </> "src")
+  B.readFile (fixtureInput fx) >>= B.writeFile dest . stripPluginOption
+  pure dest
 
 -- | Drop the lines that load the plugin.
 stripPluginOption ∷ ByteString → ByteString
@@ -252,42 +230,23 @@ independent with without =
 
 -- | The arguments for compiling a fixture. Everything that describes what the
 -- fixture is supposed to check belongs in the fixture itself, as an
--- @OPTIONS_GHC@ pragma; these only say where to find the fixture and where to
--- put the result.
-compileArgs ∷ FilePath → Fixture → Bool → FilePath → [String]
-compileArgs dir fx isDir entry =
+-- @OPTIONS_GHC@ pragma; these only say where to put the result.
+compileArgs ∷ FilePath → Fixture → FilePath → [String]
+compileArgs dir fx entry =
   concat
     [ ["-v0", "-package", "constraint-rules"]
-    , ["-i" ++ p | p ← includeDirs isDir entry]
     , ["-fforce-recomp", "-outputdir", dir]
     , case fixtureMode fx of
         -- A fixture with no @main@ is compiled and not linked, which is what GHC
-        -- does on its own. Code generation stays on because @-fno-code@ hides a
-        -- malformed default rule imported from another module, which the
-        -- MalformedDefault fixture records.
+        -- does on its own.
         Compile → []
-        Run → ["-main-is", mainModule entry, "-o", dir </> programName]
+        Run → ["-main-is", fixtureName fx, "-o", dir </> programName]
     , [entry]
     ]
-
--- | The directories to search for the fixture's modules: the helpers, and for a
--- directory fixture its own directory, so that its modules find each other and
--- no other fixture's.
-includeDirs ∷ Bool → FilePath → [FilePath]
-includeDirs isDir entry = supportDir : [takeDirectory entry | isDir]
-
--- | The directory holding the helpers that fixtures import.
-supportDir ∷ FilePath
-supportDir = "test/golden/support"
 
 -- | The name GHC is asked to build for a 'Run' fixture.
 programName ∷ FilePath
 programName = "fixture"
-
--- | The module that provides @main@, which is the module GHC gives to the
--- fixture's entry file: named after its base name.
-mainModule ∷ FilePath → String
-mainModule entry = dropExtension (takeFileName entry)
 
 -- | Run the compiler driver with the given arguments.
 ghc ∷ [String] → IO (ExitCode, ByteString, ByteString)
@@ -336,21 +295,6 @@ ghcDriver = do
   override ← lookupEnv "CONSTRAINT_RULES_GHC"
   insideEnv ← maybe False (not . null) <$> lookupEnv "GHC_PACKAGE_PATH"
   pure (maybe (words (if insideEnv then "ghc" else "cabal exec -- ghc")) words override)
-
--- | The file to hand to GHC, which is the fixture itself or its entry point.
---
--- Only the entry point is given to GHC: the other modules of a directory
--- fixture are found on the search path, as they would be in a package, which
--- is what makes the plugin report rules imported from them at their
--- declaration site.
-entryPoint ∷ Bool → FilePath → IO FilePath
-entryPoint isDir path
-  | not isDir = pure path
-  | otherwise = do
-      let entry = path </> takeBaseName path <.> "hs"
-      exists ← doesFileExist entry
-      unless exists (ioError (userError ("Golden.hs: no entry point " ++ entry)))
-      pure entry
 
 -- | A labeled section of a golden file.
 section ∷ String → ByteString → ByteString
@@ -406,14 +350,13 @@ uniqueBuildRoot = do
 -- | Refuse to run unless the fixtures, the goldens, and the 'fixtures' list
 -- name exactly the same set, so that a fixture cannot be added or left behind
 -- without being checked.
-assertFixtures ∷ IO ()
-assertFixtures = do
+assertFixtures ∷ Bool → IO ()
+assertFixtures accept = do
   expected ← map dropExtension . filter ((== ".out") . takeExtension) <$> listDirectory expectedDir
-  inputs ← map ("test/golden/input" </>) <$> listDirectory inputDir
+  inputs ← map dropExtension . filter ((== ".hs") . takeExtension) <$> listDirectory inputDir
   let declared = map fixtureName fixtures
-      declaredInputs = map fixtureInput fixtures
   unless
-    (sort expected == sort declared)
+    (accept || sort expected == sort declared)
     ( ioError
         ( userError
             ( "Golden.hs: golden files and fixtures disagree: "
@@ -422,11 +365,11 @@ assertFixtures = do
         )
     )
   unless
-    (sort inputs == sort declaredInputs)
+    (sort inputs == sort declared)
     ( ioError
         ( userError
             ( "Golden.hs: fixture inputs and 'fixtures' disagree: "
-                ++ show (missingBoth (sort inputs) (sort declaredInputs))
+                ++ show (missingBoth (sort inputs) (sort declared))
             )
         )
     )

@@ -23,14 +23,57 @@
 -- rule rewrote.
 module Simpl (main) where
 
+import Control.Exception (Exception, SomeException (SomeException), evaluate, throw, try)
 import Data.Constraint (Dict (..), withDict)
 import Data.Constraint.Rule (withSimpl)
 import qualified Data.Constraint.Rule.TH as TH
-import Data.GoldenSupport (badProof, coerceDict, observe, testEq, trustMe, trustMeHEq, unsafeDict)
 import Data.Kind (Type)
 import Data.Type.Bool (If)
 import Data.Type.Equality (type (~~))
+import Data.Typeable (typeOf)
 import GHC.TypeNats (Nat)
+import Unsafe.Coerce (unsafeCoerce)
+
+data BadProof = BadProof
+  deriving Show
+
+instance Exception BadProof
+
+badProof ∷ a
+badProof = throw BadProof
+
+trustMe ∷ ∀ a b. Dict (a ~ b)
+trustMe = unsafeCoerce (Dict ∷ Dict (() ~ ()))
+
+trustMeHEq ∷ ∀ a b. Dict (a ~~ b)
+trustMeHEq = unsafeCoerce (Dict ∷ Dict (() ~ ()))
+
+unsafeDict ∷ ∀ c. Dict c
+unsafeDict = unsafeCoerce (Dict ∷ Dict (() ~ ()))
+
+coerceDict ∷ ∀ c d. Dict c → Dict d
+coerceDict = unsafeCoerce
+
+testEq ∷ ∀ a. Dict (Eq a) → ()
+testEq d = withDict d (seq ((==) ∷ a → a → Bool) ())
+
+-- | Print a label with either the value of an expression or, when evaluating
+-- it throws, the type of the exception. Deferred type errors let an unsolved
+-- constraint show up as a failure of that one expression rather than a crash.
+observe ∷ ∀ a. Show a ⇒ String → a → IO ()
+observe label action = do
+  r ←
+    try @SomeException
+      ( do
+          x ← evaluate action
+          evaluate (force (label ++ ": " ++ show x))
+      )
+  putStrLn $ case r of
+    Right line → line
+    Left (SomeException e) → label ++ ": " ++ show (typeOf e)
+ where
+  force ∷ String → String
+  force line = length line `seq` line
 
 type family Foo a
 
