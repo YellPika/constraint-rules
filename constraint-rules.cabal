@@ -13,28 +13,28 @@ copyright: © 2021 Anthony Vandikas
 category: GHC, Type System
 extra-source-files:
   CHANGELOG.md
-  test/golden/expected/Bool.out
-  test/golden/expected/Deferred.out
-  test/golden/expected/Deriv.out
-  test/golden/expected/Edge.out
-  test/golden/expected/ImportsWithoutRule.out
-  test/golden/expected/ImportsWithRule.out
-  test/golden/expected/Intro.out
-  test/golden/expected/Malformed.out
-  test/golden/expected/Nat.out
-  test/golden/expected/Simpl.out
-  test/golden/expected/Symbol.out
-  test/golden/input/Bool.hs
-  test/golden/input/Deferred.hs
-  test/golden/input/Deriv.hs
-  test/golden/input/Edge.hs
-  test/golden/input/ImportsWithoutRule.hs
-  test/golden/input/ImportsWithRule.hs
-  test/golden/input/Intro.hs
-  test/golden/input/Malformed.hs
-  test/golden/input/Nat.hs
-  test/golden/input/Simpl.hs
-  test/golden/input/Symbol.hs
+  test/golden/Bool/Bool.hs
+  test/golden/Bool/Bool.out
+  test/golden/Deferred/Deferred.hs
+  test/golden/Deferred/Deferred.out
+  test/golden/Deriv/Deriv.hs
+  test/golden/Deriv/Deriv.out
+  test/golden/Edge/Edge.hs
+  test/golden/Edge/Edge.out
+  test/golden/ImportsWithoutRule/ImportsWithoutRule.hs
+  test/golden/ImportsWithoutRule/ImportsWithoutRule.out
+  test/golden/ImportsWithRule/ImportsWithRule.hs
+  test/golden/ImportsWithRule/ImportsWithRule.out
+  test/golden/Intro/Intro.hs
+  test/golden/Intro/Intro.out
+  test/golden/Malformed/Malformed.hs
+  test/golden/Malformed/Malformed.out
+  test/golden/Nat/Nat.hs
+  test/golden/Nat/Nat.out
+  test/golden/Simpl/Simpl.hs
+  test/golden/Simpl/Simpl.out
+  test/golden/Symbol/Symbol.hs
+  test/golden/Symbol/Symbol.out
 
 library
   exposed-modules:

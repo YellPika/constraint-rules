@@ -1,5 +1,5 @@
 === diagnostics ===
-test/golden/input/Edge.hs:112:17: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/Edge/Edge.hs:112:17: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownBool (If b m n)’
         arising from a use of ‘isBool’
       from the context: (KnownBool b, KnownBool m, KnownBool n,
@@ -8,14 +8,14 @@ test/golden/input/Edge.hs:112:17: warning: [GHC-39999] [-Wdeferred-type-errors]
                    ifBoolNoSimpl :: forall (b :: Bool) (m :: Bool) (n :: Bool).
                                     (KnownBool b, KnownBool m, KnownBool n, NoSimpl IfBoolRule) =>
                                     IsBool (If b m n)
-        at test/golden/input/Edge.hs:111:1-104
+        at test/golden/Edge/Edge.hs:111:1-104
     • In the expression: isBool
       In an equation for ‘ifBoolNoSimpl’: ifBoolNoSimpl = isBool
     |
 112 | ifBoolNoSimpl = isBool
     |                 ^^^^^^
 
-test/golden/input/Edge.hs:116:54: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/Edge/Edge.hs:116:54: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownBool (If b m n)’
         arising from a use of ‘isBool’
       from the context: (KnownBool b, KnownBool m, KnownBool n)
@@ -23,11 +23,11 @@ test/golden/input/Edge.hs:116:54: warning: [GHC-39999] [-Wdeferred-type-errors]
                    ifBoolIgnoreSimpl :: forall (b :: Bool) (m :: Bool) (n :: Bool).
                                         (KnownBool b, KnownBool m, KnownBool n) =>
                                         IsBool (If b m n)
-        at test/golden/input/Edge.hs:115:1-88
+        at test/golden/Edge/Edge.hs:115:1-88
       or from: NoSimpl IfBoolRule
         bound by a type expected by the context:
                    NoSimpl IfBoolRule => IsBool (If b m n)
-        at test/golden/input/Edge.hs:116:53-72
+        at test/golden/Edge/Edge.hs:116:53-72
     • In the second argument of ‘ignoreSimpl’, namely
         ‘(isBool @(If b m n))’
       In the expression:
@@ -39,7 +39,7 @@ test/golden/input/Edge.hs:116:54: warning: [GHC-39999] [-Wdeferred-type-errors]
 116 | ifBoolIgnoreSimpl = ignoreSimpl (Proxy @IfBoolRule) (isBool @(If b m n))
     |                                                      ^^^^^^
 
-test/golden/input/Edge.hs:135:57: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/Edge/Edge.hs:135:57: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownBool (x == 5)’
         arising from a use of ‘isBool’
       from the context: KnownNat x
@@ -47,11 +47,11 @@ test/golden/input/Edge.hs:135:57: warning: [GHC-39999] [-Wdeferred-type-errors]
                    ignoreIntroDefault :: forall (x :: GHC.Internal.TypeNats.Nat).
                                          KnownNat x =>
                                          IsBool (x == 5)
-        at test/golden/input/Edge.hs:134:1-54
+        at test/golden/Edge/Edge.hs:134:1-54
       or from: Data.Constraint.Rule.NoIntro EqualNatRule
         bound by a type expected by the context:
                    Data.Constraint.Rule.NoIntro EqualNatRule => IsBool (x == 5)
-        at test/golden/input/Edge.hs:135:56-73
+        at test/golden/Edge/Edge.hs:135:56-73
     • In the second argument of ‘ignoreIntro’, namely
         ‘(isBool @(x == 5))’
       In the expression:

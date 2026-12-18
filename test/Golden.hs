@@ -6,10 +6,9 @@
 
 -- | Golden tests.
 --
--- Every fixture is one Haskell source file under @test\/golden\/input@, and
--- has one golden file under @test\/golden\/expected@ recording what the
--- compiler said about it and, for 'Run' fixtures, what the compiled program
--- printed.
+-- Every fixture is one directory under @test\/golden@, holding the fixture's
+-- Haskell source file and a golden file recording what the compiler said about
+-- it and, for 'Run' fixtures, what the compiled program printed.
 --
 -- A @Run@ fixture is also built with the plugin's @OPTIONS_GHC@ pragma
 -- stripped, and a case that prints the same value with and without the rules
@@ -26,6 +25,7 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy as BL
+import Data.Foldable (traverse_)
 import Data.List (intercalate, sort)
 import Data.Maybe (mapMaybe)
 
@@ -49,8 +49,8 @@ data Mode
     Run
   deriving (Eq, Show)
 
--- | A golden fixture, which is the file of the same name under
--- @test\/golden\/input@.
+-- | A golden fixture, which is the directory of the same name under
+-- @test\/golden@.
 data Fixture = Fixture
   { fixtureName ∷ String
   , fixtureMode ∷ Mode
@@ -94,12 +94,16 @@ goldenFixture accept root fx
     assertRulesIndependent root fx golden
     pure golden
 
+-- | The directory holding a fixture's source and golden files.
+fixtureDir ∷ Fixture → FilePath
+fixtureDir fx = "test/golden" </> fixtureName fx
+
 -- | The input file of a fixture.
 fixtureInput ∷ Fixture → FilePath
-fixtureInput fx = "test/golden/input" </> fixtureName fx <.> "hs"
+fixtureInput fx = fixtureDir fx </> fixtureName fx <.> "hs"
 
 goldenPath ∷ Fixture → FilePath
-goldenPath fx = "test/golden/expected" </> fixtureName fx <.> ".out"
+goldenPath fx = fixtureDir fx </> fixtureName fx <.> "out"
 
 -- | Whether to build a fixture with the plugin's @OPTIONS_GHC@ pragma, or with
 -- it stripped from a copy of the source.
@@ -347,46 +351,61 @@ uniqueBuildRoot = do
   removeFile path
   pure path
 
--- | Refuse to run unless the fixtures, the goldens, and the 'fixtures' list
--- name exactly the same set, so that a fixture cannot be added or left behind
--- without being checked.
+-- | Refuse to run unless each fixture has its own directory containing exactly
+-- its source and golden files, and the directories and the 'fixtures' list
+-- name the same set, so that a fixture cannot be added or left behind without
+-- being checked.
 assertFixtures ∷ Bool → IO ()
 assertFixtures accept = do
-  expected ← map dropExtension . filter ((== ".out") . takeExtension) <$> listDirectory expectedDir
-  inputs ← map dropExtension . filter ((== ".hs") . takeExtension) <$> listDirectory inputDir
+  dirs ← listDirectory "test/golden"
   let declared = map fixtureName fixtures
   unless
-    (accept || sort expected == sort declared)
+    (sort dirs == sort declared)
     ( ioError
         ( userError
-            ( "Golden.hs: golden files and fixtures disagree: "
-                ++ show (missingBoth (sort expected) (sort declared))
+            ( "Golden.hs: fixture directories and fixtures disagree: "
+                ++ show (missingBoth (sort dirs) (sort declared))
             )
         )
     )
-  unless
-    (sort inputs == sort declared)
-    ( ioError
-        ( userError
-            ( "Golden.hs: fixture inputs and 'fixtures' disagree: "
-                ++ show (missingBoth (sort inputs) (sort declared))
-            )
-        )
-    )
+  traverse_ (assertFixtureContents accept) fixtures
  where
+  assertFixtureContents ∷ Bool → Fixture → IO ()
+  assertFixtureContents accepting fx = do
+    contents ← listDirectory (fixtureDir fx)
+    let source = fixtureName fx <.> "hs"
+        golden = fixtureName fx <.> "out"
+        unexpected = filter (`notElem` [source, golden]) contents
+    unless
+      (null unexpected)
+      ( ioError
+          ( userError
+              ("Golden.hs: unexpected files in " ++ fixtureDir fx ++ ": " ++ show unexpected)
+          )
+      )
+    unless
+      (source `elem` contents)
+      ( ioError
+          ( userError
+              ("Golden.hs: missing fixture source " ++ fixtureDir fx </> source)
+          )
+      )
+    unless
+      (accepting || golden `elem` contents)
+      ( ioError
+          ( userError
+              ("Golden.hs: missing golden file " ++ fixtureDir fx </> golden)
+          )
+      )
   -- What is in one list but not the other, in both directions.
   missingBoth ∷ [String] → [String] → ([String], [String])
   missingBoth as bs = (filter (`notElem` bs) as, filter (`notElem` as) bs)
-  inputDir ∷ FilePath
-  inputDir = "test/golden/input"
-  expectedDir ∷ FilePath
-  expectedDir = "test/golden/expected"
 
 -- | Refuse to run from anywhere but the package root, because goldens record
 -- paths relative to it.
 assertPackageRoot ∷ IO ()
 assertPackageRoot = do
-  here ← doesDirectoryExist "test/golden/input"
+  here ← doesDirectoryExist "test/golden"
   unless
     here
     ( ioError

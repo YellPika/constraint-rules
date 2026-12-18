@@ -21,11 +21,11 @@
   kind-polymorphic rules with heterogeneous equalities, malformed-rule
   diagnostics, the cache that stops self-matching rules, local
   `ignoreIntro`/`ignoreSimpl` suppression, and explicit-before-default rule
-  precedence. The coverage is golden rather than asserted: each fixture under
-  one Haskell file per fixture under `test/golden/input` is compiled by GHC,
-  and its golden file under `test/golden/expected` records the diagnostics the
-  compiler printed and, for fixtures with a `main`, what the program printed.
-  Accept new goldens with `ACCEPT_GOLDENS=1 cabal test` and review the diff.
+  precedence. The coverage is golden rather than asserted: each fixture
+  lives in its own directory under `test/golden`, alongside its golden file:
+  the fixture's Haskell source is compiled by GHC, and the golden file records the diagnostics the compiler printed and, for fixtures with a
+  `main`, what the program printed. Accept new goldens with
+  `ACCEPT_GOLDENS=1 cabal test` and review the diff.
 * Add a general `ordCond` rule for `KnownBool (OrdCond o b c d)` and a
   `KnownOrdering` class with a `cmpNat` rule for
   `KnownOrdering (CmpNat m n)`. These replace the specialised `lessEqualNat`

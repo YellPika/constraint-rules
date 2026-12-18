@@ -1,5 +1,5 @@
 === diagnostics ===
-test/golden/input/ImportsWithoutRule.hs:39:7: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/ImportsWithoutRule/ImportsWithoutRule.hs:39:7: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownBool
                           (GHC.Internal.Data.Type.Ord.OrdCond
                              (GHC.Internal.TypeNats.Internal.CmpNat x 5) True True False)’
@@ -9,7 +9,7 @@ test/golden/input/ImportsWithoutRule.hs:39:7: warning: [GHC-39999] [-Wdeferred-t
                    leq :: forall (x :: GHC.Internal.TypeNats.Nat).
                           KnownNat x =>
                           IsBool (x <=? 5)
-        at test/golden/input/ImportsWithoutRule.hs:38:1-40
+        at test/golden/ImportsWithoutRule/ImportsWithoutRule.hs:38:1-40
     • In the expression: isBool
       In an equation for ‘leq’: leq = isBool
    |
