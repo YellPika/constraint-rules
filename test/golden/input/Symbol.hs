@@ -13,11 +13,10 @@
 
 -- | The default rules shipped in "Data.Constraint.Rule.Symbol". The whole
 -- module is imported, so every rule it annotates is collected and checked.
--- The cases exercise @appendSymbol@, @takeSymbol@, @dropSymbol@, @drop0@,
--- @takeEmpty@, @lengthSymbol@, and @takeAppendDrop@; the remaining rules do
--- not fire on any goal that could be written here, because their left-hand
--- sides are stuck type families or assertions (see the notes on the inert
--- cases at the end).
+-- The cases exercise @appendSymbol@, @takeSymbol@, @dropSymbol@, @take0@,
+-- @takeEmpty@, @drop0@, @dropEmpty@, @lengthSymbol@, and @takeAppendDrop@;
+-- the remaining rules are collected, so their annotations are checked, but do
+-- not fire on the goals noted at the end.
 --
 -- Each case is named after the rule it exercises, and @TypeError@ marks a
 -- constraint that the rule leaves to GHC. A rewrite that only changes a
@@ -87,12 +86,22 @@ drop₀ = Proxy @(Drop 0 a)
 takeEmpty₁ ∷ ∀ (n ∷ Nat). Proxy ""
 takeEmpty₁ = Proxy @(Take n "")
 
+-- | @take0@ rewrites @Take 0 a@ to @""@. Only the type changes, so the case
+-- is pinned by the diagnostics and not printed.
+take₀ ∷ ∀ (a ∷ Symbol). Proxy ""
+take₀ = Proxy @(Take 0 a)
+
+-- | @dropEmpty@ rewrites @Drop n ""@ to @""@, likewise pinned by the
+-- diagnostics.
+dropEmpty₁ ∷ ∀ (n ∷ Nat). Proxy ""
+dropEmpty₁ = Proxy @(Drop n "")
+
 -- | The inert rules of "Data.Constraint.Rule.Symbol". Their annotations are
 -- checked because the whole module is imported, but none of them fires on a
--- goal the plugin sees: @take0@, @dropEmpty@, @dropDrop@, and @takeTake@ have
--- goals between stuck type family applications, and @takeLength@ and
--- @dropLength@ (like @lengthTake@ and @lengthDrop@) are assertions rather
--- than equalities.
+-- goal the plugin sees: @takeLength@ and @dropLength@ have an arithmetic
+-- premise that a deferred goal does not supply, @dropDrop@ and @takeTake@
+-- relate two stuck type family applications, and @lengthTake@ and @lengthDrop@
+-- are assertions rather than equalities.
 main ∷ IO ()
 main = do
   observe "append" (append @"cd")

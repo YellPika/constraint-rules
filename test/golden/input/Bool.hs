@@ -18,6 +18,7 @@
 -- constraint that the rule leaves to GHC.
 module Bool (main) where
 
+import Data.Constraint (Dict (Dict))
 import Data.Constraint.Rule (NoIntro, withIntro)
 import Data.Constraint.Rule.Bool
 import Data.Constraint.Rule.TH (ref, spec)
@@ -63,11 +64,25 @@ ifBoolDefault = isBool
 ordCondDefault ∷ ∀ o b c d. (KnownBool b, KnownBool c, KnownBool d, KnownOrdering o) ⇒ IsBool (OrdCond o b c d)
 ordCondDefault = isBool
 
--- @ifConstraint@ builds the constraint that @If b p q@ selects, and is not
--- exercised here. The rule needs the selected branch to hold, and once the
--- condition is a literal GHC reduces @If@ to that branch and finds its
--- dictionary itself, so no fixture can tell the rule's evidence apart from
--- GHC's own; the cases would print the same thing with the plugin switched off.
+-- Phantom evidence targets for the two branches of @If b p q@, each with a
+-- method so that the dictionary selected for the branch can be forced.
+class P a where
+  pVal ∷ Int
+
+class Q a where
+  qVal ∷ Int
+
+instance P Int where
+  pVal = 11
+
+instance Q Int where
+  qVal = 22
+
+-- | @ifConstraint@ builds the constraint that @If b p q@ selects. The condition
+-- has to be a variable: for a literal, GHC reduces @If@ itself and finds the
+-- branch's dictionary without the rule.
+ifConstraintDefault ∷ ∀ b. (KnownBool b, b ~ 'False ⇒ Q Int, b ~ 'True ⇒ P Int) ⇒ Dict (If b (P Int) (Q Int))
+ifConstraintDefault = Dict
 
 main ∷ IO ()
 main = do
@@ -83,3 +98,5 @@ main = do
   observe "ordCondEQ" (ordCondDefault @'EQ @'False @'True @'False)
   observe "ordCondGT" (ordCondDefault @'GT @'False @'False @'True)
   observe "ordCondOther" (ordCondDefault @'LT @'False @'True @'True)
+  observe "ifConstraintTrue" (case ifConstraintDefault @'True of Dict → pVal @Int)
+  observe "ifConstraintFalse" (case ifConstraintDefault @'False of Dict → qVal @Int)
