@@ -22,9 +22,9 @@ import Data.Constraint.Rule.Plugin.Prelude
 import Control.Applicative (empty)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
-import Data.Function (on)
-import Data.List (nub, sort, sortBy)
-import Data.Maybe (catMaybes, mapMaybe)
+import Data.Either (lefts, rights)
+import Data.List (nub, sort, sortOn)
+import Data.Maybe (mapMaybe)
 import GHC.Core.TyCo.FVs (tyCoVarsOfTypesList)
 
 data Rule = Rule
@@ -79,11 +79,11 @@ findRules givens = do
         filter (\rule → (ruleUsage rule, ruleName rule) `notElem` ignored) defaults
       -- Specified rules take precedence over default rules. Ignore constraints
       -- only suppress default rules; explicitly requested rules still apply.
-      rules = sortBy (compare `on` ruleUsage) (specifieds ++ defaults')
+      rules = sortOn ruleUsage (specifieds ++ defaults')
   pure (rules, givens')
 
 findIgnored ∷ (Definitions, Equalities, Messages) ⇒ [Ct] → TcPluginM [(RuleUsage, Name)]
-findIgnored = mapMaybeM \ct → go (toSrcSpan (ctLocSpan (ctLoc ct))) (ctPred ct)
+findIgnored = mapMaybeM \ct → go (ctSpan ct) (ctPred ct)
  where
   go spn (IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]]) =
     fmap (kind,) <$> lookupName spn md var
@@ -94,18 +94,18 @@ findIgnored = mapMaybeM \ct → go (toSrcSpan (ctLocSpan (ctLoc ct))) (ctPred ct
 
 findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
 findSpecifiedRules cts = do
-  results ← traverse go cts
-  pure (catMaybes results, [ct | (ct, Nothing) ← zip cts results])
+  results ← traverse (\ct → maybe (Left ct) Right <$> go ct) cts
+  pure (rights results, lefts results)
  where
   go ct@(ctPred → t@(UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]])) = runMaybeT do
-    let spn = toSrcSpan (ctLocSpan (ctLoc ct))
+    let spn = ctSpan ct
     name ← MaybeT (lookupName spn md nm)
     Rule{ruleArgs = _, ..} ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
     let ruleArgs = mkTvSubstPrs (zip ruleVars args)
     checkArgs spn emptyTCvSubst t ruleVars args
     pure Rule{..}
   go ct@(ctPred → t@(UseTy _)) = do
-    addErrorMessageAt (toSrcSpan (ctLocSpan (ctLoc ct))) (hang "Malformatted Use constraint:" 4 (ppr t))
+    addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
     pure Nothing
   go _ = pure Nothing
 
@@ -145,7 +145,7 @@ ruleSpan (Just _) _ name
   | otherwise = getSrcSpanM
  where
   spn = nameSrcSpan name
-ruleSpan Nothing loc _ = pure (toSrcSpan (ctLocSpan loc))
+ruleSpan Nothing loc _ = pure (srcSpanOf loc)
 
 -- | Malformed default rules must not break modules that merely import them.
 addRuleDiagnostic ∷ Messages ⇒ Maybe GlobalRdrElt → SrcSpan → SDoc → TcPluginM ()

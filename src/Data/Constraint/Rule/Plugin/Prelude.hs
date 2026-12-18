@@ -21,6 +21,8 @@ module Data.Constraint.Rule.Plugin.Prelude (
   newWanted,
   splitFunTy_maybe,
   tcSplitForAllTys,
+  srcSpanOf,
+  ctSpan,
   toRealSrcLoc,
   toSrcSpan,
 ) where
@@ -293,3 +295,11 @@ toRealSrcLoc _ = Nothing
 
 toSrcSpan ∷ RealSrcSpan → SrcSpan
 toSrcSpan x = RealSrcSpan x GHC.Strict.Nothing
+
+-- | The source span of a constraint location.
+srcSpanOf ∷ CtLoc → SrcSpan
+srcSpanOf = toSrcSpan . ctLocSpan
+
+-- | The source span a constraint was made at.
+ctSpan ∷ Ct → SrcSpan
+ctSpan = srcSpanOf . ctLoc

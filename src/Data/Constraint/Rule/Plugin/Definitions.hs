@@ -88,18 +88,11 @@ pattern NumLitTy x ← (isNumLitTy → Just x)
 pattern StrLitTy ∷ FastString → Type
 pattern StrLitTy x ← (isStrLitTy → Just x)
 
-pattern ListTy ∷ [Type] → Type
-pattern ListTy xs ← (isListTy → Just xs)
-
-isListTy ∷ Type → Maybe [Type]
-isListTy (NilTy [_]) = Just []
-isListTy (ConsTy [_, x, xs]) = (x :) <$> isListTy xs
-isListTy _ = Nothing
-
+-- | A type-level list of rule arguments, as it appears in a @Use@ constraint.
 pattern RuleArgListTy ∷ Definitions ⇒ [Type] → Type
-pattern RuleArgListTy xs ← (ListTy (isRuleArgListTy → Just xs))
+pattern RuleArgListTy xs ← (isRuleArgListTy → Just xs)
 
-isRuleArgListTy ∷ Definitions ⇒ [Type] → Maybe [Type]
-isRuleArgListTy [] = Just []
-isRuleArgListTy (RuleArgTy [_, x] : xs) = (x :) <$> isRuleArgListTy xs
+isRuleArgListTy ∷ Definitions ⇒ Type → Maybe [Type]
+isRuleArgListTy (NilTy [_]) = Just []
+isRuleArgListTy (ConsTy [_, RuleArgTy [_, x], xs]) = (x :) <$> isRuleArgListTy xs
 isRuleArgListTy _ = Nothing

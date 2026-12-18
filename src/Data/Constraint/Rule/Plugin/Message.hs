@@ -65,7 +65,7 @@ findTraceKeys cts = let ?traceKeys = go cts in Dict
  where
   go [] = []
   go (ct : cts') = case ctPred ct of
-    TraceTy [StrLitTy key] → (key, toSrcSpan (ctLocSpan (ctLoc ct))) : go cts'
+    TraceTy [StrLitTy key] → (key, ctSpan ct) : go cts'
     _ → go cts'
 
 trace ∷ ∀ key. (KnownSymbol key, Messages, TraceKey key, TraceKeys) ⇒ SDoc → TcPluginM ()
