@@ -60,13 +60,22 @@ applyRules ∷ (Cached, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBind
 applyRules evBinds givens wanteds = go
  where
   go [] = pure (pluginOk [] [])
-  go (rule@Rule{..} : rules) = case applyRule evBinds givens wanteds rule of
+  go (rule : rules) = case applyRule evBinds givens wanteds rule of
     [] → do
       trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
       go rules
     apply : _ → do
-      addUsedGREs (maybeToList ruleElt)
+      addUsedGREs (maybeToList (ruleElt rule))
       apply
+
+-- | The givens as goals to match rule premises against, each paired with the
+-- evidence it carries.
+givenGoals ∷ Equalities ⇒ [Ct] → [(EquivClass, CtEvidence)]
+givenGoals = map (\ct → (equivClass (ctPred ct), ctEvidence ct))
+
+-- | Cast evidence along the coercion its goal was reached by.
+castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
+castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 
 applyRule ∷ (Cached, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → Rule → [TcPluginM TcPluginSolveResult]
 applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template, ..} = do
@@ -86,7 +95,7 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template, ..} = do
     pure (pluginOk [(EvExpr castExpr, ct)] (map mkNonCanonical evs))
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   guard (null wanteds)
-  (evs, σ) ← runStateT (matchAny ruleCts (premises givens)) ruleArgs
+  (evs, σ) ← runStateT (matchAny ruleCts (givenGoals givens)) ruleArgs
   args ← maybeToList (typeArgs σ ruleVars)
   let (goal, ruleExpr) = mkRuleExpr ruleDef args (map castEvidence evs)
   guard (not (isCached goal))
@@ -105,7 +114,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
 
   child ← children (ctPred ct)
   σ ← execStateT (match lhs (equivClass child)) ruleArgs
-  (evs, σ') ← runStateT (matchAny ruleCts (premises givens)) σ
+  (evs, σ') ← runStateT (matchAny ruleCts (givenGoals givens)) σ
   args ← maybeToList (typeArgs σ' ruleVars)
   let (goal, ruleExpr) = mkRuleExpr ruleDef args (map castEvidence evs)
   guard (not (isCached goal))
@@ -154,15 +163,6 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
         openEv ← openDictExpr ruleExpr
         emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
 
--- | The givens as goals to match a rule's premises against, each paired with
--- the evidence it carries.
-premises ∷ Equalities ⇒ [Ct] → [(EquivClass, CtEvidence)]
-premises = map (\ct → (equivClass (ctPred ct), ctEvidence ct))
-
--- | Cast evidence along the coercion its constraint was reached by.
-castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
-castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
-
 mkRuleExpr ∷ Definitions ⇒ Var → [Type] → [EvExpr] → (Type, CoreExpr)
 mkRuleExpr ruleDef args evs = (goal, ruleExpr)
  where
@@ -194,7 +194,7 @@ replaceType lhs rhs ty
   | eqType lhs ty = rhs
   | Just (tc, tys) ← splitTyConApp_maybe ty =
       let tvs = tyConTyVars tc
-          tys' = map (replaceType lhs rhs) tys
+          tys' = zipWith (\_ → replaceType lhs rhs) tvs tys
        in mkTyConApp tc (zipWith (replaceKindArg tvs tys') [0 ..] tys')
   | Just (f, x) ← splitAppTy_maybe ty = mkAppTy (replaceType lhs rhs f) (replaceType lhs rhs x)
   | otherwise = ty
@@ -223,8 +223,8 @@ liftType co lhs rhs ty
   | eqType lhs ty = co
   | Just (tc, tys) ← splitTyConApp_maybe ty =
       let tvs = tyConTyVars tc
-          cos' = map (liftType co lhs rhs) tys
-       in mkTyConAppCo Nominal tc (zipWith (fixKindCo tvs cos') [0 ..] cos')
+          coes = zipWith (\_ → liftType co lhs rhs) tvs tys
+       in mkTyConAppCo Nominal tc (zipWith (fixKindCo tvs coes) [0 ..] coes)
   | Just (f, x) ← splitAppTy_maybe ty = mkAppCo (liftType co lhs rhs f) (liftType co lhs rhs x)
   | otherwise = mkNomReflCo ty
 
@@ -249,8 +249,8 @@ replaceKindArg tvs tys i arg = case dependents tvs i of
 -- | Coercion counterpart of 'replaceKindArg': the kind argument's coercion is
 -- the kind coercion of the rewritten dependent argument.
 fixKindCo ∷ [TyVar] → [Coercion] → Int → Coercion → Coercion
-fixKindCo tvs cos' i coe = case dependents tvs i of
-  j : _ → mkKindCo (cos' !! j)
+fixKindCo tvs coes i coe = case dependents tvs i of
+  j : _ → mkKindCo (coes !! j)
   [] → coe
 
 typeArgs ∷ TCvSubst → [Var] → Maybe [Type]
