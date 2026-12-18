@@ -197,8 +197,8 @@ replaceType lhs rhs ty
   | eqType lhs ty = rhs
   | Just (tc, tys) ← splitTyConApp_maybe ty =
       let tvs = tyConTyVars tc
-          tys' = zipWith (\_ → replaceType lhs rhs) tvs tys
-       in mkTyConApp tc (zipWith (replaceKindArg tvs tys') [0 ..] tys')
+          tys' = map (replaceType lhs rhs) tys
+       in mkTyConApp tc (fixKindArgs tvs tys')
   | Just (f, x) ← splitAppTy_maybe ty = mkAppTy (replaceType lhs rhs f) (replaceType lhs rhs x)
   | otherwise = ty
 
@@ -226,8 +226,8 @@ liftType co lhs rhs ty
   | eqType lhs ty = co
   | Just (tc, tys) ← splitTyConApp_maybe ty =
       let tvs = tyConTyVars tc
-          coes = zipWith (\_ → liftType co lhs rhs) tvs tys
-       in mkTyConAppCo Nominal tc (zipWith (fixKindCo tvs coes) [0 ..] coes)
+          coes = map (liftType co lhs rhs) tys
+       in mkTyConAppCo Nominal tc (fixKindCos tvs coes)
   | Just (f, x) ← splitAppTy_maybe ty = mkAppCo (liftType co lhs rhs f) (liftType co lhs rhs x)
   | otherwise = mkNomReflCo ty
 
@@ -241,6 +241,12 @@ dependents tvs i =
   , eqType (varType tvj) (mkTyVarTy (tvs !! i))
   ]
 
+-- | Fix kind arguments within a tycon’s binders while leaving any extra
+-- arguments (from an over-applied type family, say) untouched.
+fixKindArgs ∷ [TyVar] → [Type] → [Type]
+fixKindArgs tvs tys =
+  zipWith (replaceKindArg tvs tys) [0 ..] (take (length tvs) tys) ++ drop (length tvs) tys
+
 -- | A kind argument must follow the kind of the arguments it describes. When
 -- one of those arguments is rewritten to a different kind, replace the kind
 -- argument by the new kind; otherwise keep the argument as computed.
@@ -249,8 +255,11 @@ replaceKindArg tvs tys i arg = case dependents tvs i of
   j : _ → typeKind (tys !! j)
   [] → arg
 
--- | Coercion counterpart of 'replaceKindArg': the kind argument's coercion is
--- the kind coercion of the rewritten dependent argument.
+-- | Coercion counterpart of 'fixKindArgs'.
+fixKindCos ∷ [TyVar] → [Coercion] → [Coercion]
+fixKindCos tvs coes =
+  zipWith (fixKindCo tvs coes) [0 ..] (take (length tvs) coes) ++ drop (length tvs) coes
+
 fixKindCo ∷ [TyVar] → [Coercion] → Int → Coercion → Coercion
 fixKindCo tvs coes i coe = case dependents tvs i of
   j : _ → mkKindCo (coes !! j)
