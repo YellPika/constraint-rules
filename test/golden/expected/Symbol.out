@@ -1,5 +1,5 @@
 === diagnostics ===
-test/golden/input/Symbol.hs:54:9: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Symbol.hs:55:9: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownSymbol (Take n a)’
         arising from a use of ‘symbolVal’
       from the context: (KnownNat n, KnownSymbol a, NoIntro TakeSymbol)
@@ -8,14 +8,14 @@ test/golden/input/Symbol.hs:54:9: warning: [GHC-39999] [-Wdeferred-type-errors]
                                    (a :: GHC.Types.Symbol).
                             (KnownNat n, KnownSymbol a, NoIntro TakeSymbol) =>
                             String
-        at test/golden/input/Symbol.hs:53:1-71
+        at test/golden/input/Symbol.hs:54:1-71
     • In the expression: symbolVal (Proxy @(Take n a))
       In an equation for ‘take₂’: take₂ = symbolVal (Proxy @(Take n a))
    |
-54 | take₂ = symbolVal (Proxy @(Take n a))
+55 | take₂ = symbolVal (Proxy @(Take n a))
    |         ^^^^^^^^^
 
-test/golden/input/Symbol.hs:68:15: warning: [GHC-83865] [-Wdeferred-type-errors]
+test/golden/input/Symbol.hs:72:15: warning: [GHC-83865] [-Wdeferred-type-errors]
     • Couldn't match type ‘GHC.Internal.TypeLits.AppendSymbol
                              (Take n "abcd") (Drop n "abcd")’
                      with ‘"abcd"’
@@ -25,15 +25,15 @@ test/golden/input/Symbol.hs:68:15: warning: [GHC-83865] [-Wdeferred-type-errors]
       In an equation for ‘appendDrop₂’:
           appendDrop₂ = Proxy @(Take n "abcd" ++ Drop n "abcd")
    |
-68 | appendDrop₂ = Proxy @(Take n "abcd" ++ Drop n "abcd")
+72 | appendDrop₂ = Proxy @(Take n "abcd" ++ Drop n "abcd")
    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 === ghc exit === 0
 === program ===
 append: "abcd"
 take₁: "ab"
+drop₁: "cd"
+drop₀: "abcd"
 length₁: 4
 take₂: TypeError
-appendDrop₁: "abcd"
-appendDrop₂: "abcd"
 === program exit === 0

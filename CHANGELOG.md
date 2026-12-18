@@ -11,7 +11,9 @@
   in "Data.Constraint.Rule.Symbol": their goals are assertions, not equalities,
   so they are now annotated as `Intro` rules and no longer rejected with a
   warning.
-* Test the default rules in "Data.Constraint.Rule.Symbol".
+* Test the `appendSymbol`, `takeSymbol`, `dropSymbol`, `drop0`, `lengthSymbol`,
+  and `takeAppendDrop` rules in "Data.Constraint.Rule.Symbol", including
+  `NoIntro` and `NoSimpl` suppression of them.
 * Document that an annotated rule is collected only where its name is in
   scope, so an explicit import list that omits it also omits the rule.
 * Add test coverage for `Deriv` rules, `NoDeriv` suppression, the default
