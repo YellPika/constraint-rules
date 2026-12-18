@@ -125,8 +125,10 @@ multiple₂ =
     $ withSimpl $(TH.spec 'proof₃)
     $ testEq @(Bar Int) (Dict @(Eq (Foo Int)))
 
--- | A rule stated with a heterogeneous equality matches applications whose
--- arguments have different kinds.
+-- | A kind-polymorphic rule matches a goal whose arguments have different
+-- kinds: here the condition of @If@ is a 'Bool' while its branches are of the
+-- same kind as one another. The equality itself is homogeneous; the
+-- heterogeneous case is @kindChanging@ below.
 kinds ∷ Dict (Eq (If a b c) ~ If a (Eq b) (Eq c))
 kinds = withSimpl $(TH.spec 'proof₄) Dict
 

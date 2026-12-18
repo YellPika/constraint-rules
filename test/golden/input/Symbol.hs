@@ -12,8 +12,12 @@
 {-# OPTIONS_GHC -fplugin=Data.Constraint.Rule.Plugin #-}
 
 -- | The default rules shipped in "Data.Constraint.Rule.Symbol". The whole
--- module is imported, so every rule it annotates is collected and checked; the
--- cases below exercise those that can be exercised at all.
+-- module is imported, so every rule it annotates is collected and checked.
+-- The cases exercise @appendSymbol@, @takeSymbol@, @dropSymbol@, @drop0@,
+-- @takeEmpty@, @lengthSymbol@, and @takeAppendDrop@; the remaining rules do
+-- not fire on any goal that could be written here, because their left-hand
+-- sides are stuck type families or assertions (see the notes on the inert
+-- cases at the end).
 --
 -- Each case is named after the rule it exercises, and @TypeError@ marks a
 -- constraint that the rule leaves to GHC. A rewrite that only changes a
@@ -27,8 +31,8 @@ import Data.Constraint.Rule.TH (ref)
 import Data.Constraint.Symbol (Drop, Length, Take, type (++))
 import Data.GoldenSupport (observe)
 import Data.Proxy (Proxy (Proxy))
-import GHC.TypeLits (KnownSymbol, symbolVal)
-import GHC.TypeNats (KnownNat, natVal)
+import GHC.TypeLits (KnownSymbol, Symbol, symbolVal)
+import GHC.TypeNats (KnownNat, Nat, natVal)
 import Numeric.Natural (Natural)
 
 -- | @appendSymbol@ solves @KnownSymbol ("ab" ++ a)@.
@@ -71,16 +75,28 @@ type TakeAppendDrop = $(ref 'takeAppendDrop)
 appendDrop₂ ∷ ∀ n. (KnownNat n, NoSimpl TakeAppendDrop) ⇒ Proxy "abcd"
 appendDrop₂ = Proxy @(Take n "abcd" ++ Drop n "abcd")
 
--- | @drop0@ rewrites @Drop 0 a@ away, which is observable because the rewrite
--- is what makes @KnownSymbol (Drop 0 a)@ solvable by the @KnownSymbol a@ given.
-drop₀ ∷ ∀ a. KnownSymbol a ⇒ String
-drop₀ = symbolVal (Proxy @(Drop 0 a))
+-- | @drop0@ rewrites @Drop 0 a@ away. The goal is stated as the equality
+-- directly: @dropSymbol@ would otherwise solve @KnownSymbol (Drop 0 a)@, and a
+-- class constraint is not the form @drop0@ is matched against. Only the type
+-- changes, so the case is pinned by the diagnostics and not printed.
+drop₀ ∷ ∀ (a ∷ Symbol). Proxy a
+drop₀ = Proxy @(Drop 0 a)
 
+-- | @takeEmpty@ rewrites @Take n ""@ to @""@. As with @takeAppendDrop@, only
+-- the type changes, so the case is pinned by the diagnostics and not printed.
+takeEmpty₁ ∷ ∀ (n ∷ Nat). Proxy ""
+takeEmpty₁ = Proxy @(Take n "")
+
+-- | The inert rules of "Data.Constraint.Rule.Symbol". Their annotations are
+-- checked because the whole module is imported, but none of them fires on a
+-- goal the plugin sees: @take0@, @dropEmpty@, @dropDrop@, and @takeTake@ have
+-- goals between stuck type family applications, and @takeLength@ and
+-- @dropLength@ (like @lengthTake@ and @lengthDrop@) are assertions rather
+-- than equalities.
 main ∷ IO ()
 main = do
   observe "append" (append @"cd")
   observe "take₁" (take₁ @2 @"abcd")
   observe "drop₁" (drop₁ @2 @"abcd")
-  observe "drop₀" (drop₀ @"abcd")
   observe "length₁" (length₁ @"abcd")
   observe "take₂" (take₂ @2 @"abcd")

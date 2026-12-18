@@ -68,9 +68,17 @@ testEq d = withDict d (seq ((==) ∷ a → a → Bool) ())
 -- evidence is @'badProof'@ is told apart from one whose evidence is sound.
 observe ∷ ∀ a. Show a ⇒ String → a → IO ()
 observe label action = do
-  r ← try @SomeException (evaluate action)
-  putStrLn
-    ( label ++ ": " ++ case r of
-        Right x → show x
-        Left (SomeException e) → show (typeOf e)
-    )
+  r ←
+    try @SomeException
+      ( do
+          x ← evaluate action
+          evaluate (force (label ++ ": " ++ show x))
+      )
+  putStrLn $ case r of
+    Right line → line
+    Left (SomeException e) → label ++ ": " ++ show (typeOf e)
+ where
+  -- Force the whole rendered line inside 'try', so that an exception hidden in
+  -- a lazy field of the shown value is reported like one in the value itself.
+  force ∷ String → String
+  force line = length line `seq` line

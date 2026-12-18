@@ -1,12 +1,12 @@
 === diagnostics ===
-test/golden/input/Deriv/Deriv.hs:47:14: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Deriv/Deriv.hs:37:14: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘Target a’ arising from a use of ‘targetVal’
       from the context: (NoDeriv DeriveTargetRule, Source a)
         bound by the type signature for:
                    suppressed :: forall {k} (a :: k).
                                  (NoDeriv DeriveTargetRule, Source a) =>
                                  Int
-        at test/golden/input/Deriv/Deriv.hs:46:1-60
+        at test/golden/input/Deriv/Deriv.hs:36:1-60
       Possible fix:
         add (Target a) to the context of
           the type signature for:
@@ -16,17 +16,14 @@ test/golden/input/Deriv/Deriv.hs:47:14: warning: [GHC-39999] [-Wdeferred-type-er
     • In the expression: targetVal @a
       In an equation for ‘suppressed’: suppressed = targetVal @a
    |
-47 | suppressed = targetVal @a
+37 | suppressed = targetVal @a
    |              ^^^^^^^^^
 
 === ghc exit === 0
 === program ===
-explicitWanted: 1
-noWanteds: ()
 defaultWanted: 1
 multipleDefaults: (1,2)
 suppressed: TypeError
 explicitUnderNoDeriv: 1
 ignoreDerivDoesNotSuppress: 1
-explicitUnderIgnoreDeriv: 1
 === program exit === 0

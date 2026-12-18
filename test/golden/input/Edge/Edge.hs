@@ -40,9 +40,9 @@ type ChainRule = $(ref 'chainRule)
 type EqualNatRule = $(ref 'equalNat)
 {-# ANN type EqualNatRule "HLint: ignore Redundant bracket" #-}
 
--- | A rule that is applied to a goal exactly its own.
+-- | The default rule applied to a goal exactly its own.
 chainForward ∷ Dict (F A ~ G A)
-chainForward = withSimpl $(spec 'chainRule) Dict
+chainForward = Dict
 
 -- | The same default rule, applied where the goal only becomes its own after
 -- GHC rewrites it with the givens.

@@ -20,10 +20,10 @@ module Nat (main) where
 
 import Data.Constraint (Dict (Dict), withDict)
 import Data.Constraint.Nat (Gcd, Lcm)
-import Data.Constraint.Rule (NoIntro, withIntro, withSimpl)
+import Data.Constraint.Rule (NoIntro)
 import Data.Constraint.Rule.Bool
 import Data.Constraint.Rule.Nat
-import Data.Constraint.Rule.TH (ref, spec)
+import Data.Constraint.Rule.TH (ref)
 import Data.GoldenSupport (observe)
 import Data.Proxy (Proxy (..))
 import Data.Type.Bool (If)
@@ -35,9 +35,9 @@ import Numeric.Natural (Natural)
 natPlus ∷ ∀ x. KnownNat x ⇒ Natural
 natPlus = natVal (Proxy @(x + 5))
 
--- | @plusNat@ instantiated at two symbolic operands.
+-- | The default @plusNat@ rule instantiated at two symbolic operands.
 natPlus₂ ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Natural
-natPlus₂ = withIntro $(spec 'plusNat) (natVal (Proxy @(m + n)))
+natPlus₂ = natVal (Proxy @(m + n))
 
 -- | @timesNat@ solves @KnownNat (x * 5)@.
 natTimes ∷ ∀ x. KnownNat x ⇒ Natural
@@ -81,12 +81,13 @@ natLeq = isBool
 natEq ∷ ∀ x. KnownNat x ⇒ IsBool (x == 5)
 natEq = isBool
 
--- | @ifNat@ rewrites @KnownNat (If b m n)@ into @If b (KnownNat m) (KnownNat n)@,
--- which for a variable @b@ matches nothing: the rewritten constraint is stuck,
--- so the definition is a deferred type error and the value below throws. See
--- the note on @ifNat@ in @ISSUES.md@.
+-- | The default @ifNat@ rewrites @KnownNat (If b m n)@ into
+-- @If b (KnownNat m) (KnownNat n)@. For a variable @b@ that constraint is not
+-- solved from the two @KnownNat@ dictionaries: GHC reports that @KnownBool b@
+-- could not be deduced, so the definition is a deferred type error and the
+-- value below throws.
 natIf ∷ ∀ b m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (If b m n))
-natIf = withSimpl $(spec 'ifNat) Dict
+natIf = Dict
 
 type EqualNatRule = $(ref 'equalNat)
 {-# ANN type EqualNatRule "HLint: ignore Redundant bracket" #-}

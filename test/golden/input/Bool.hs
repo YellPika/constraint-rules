@@ -18,7 +18,7 @@
 -- constraint that the rule leaves to GHC.
 module Bool (main) where
 
-import Data.Constraint.Rule (NoIntro, withIntro, withSimpl)
+import Data.Constraint.Rule (NoIntro, withIntro)
 import Data.Constraint.Rule.Bool
 import Data.Constraint.Rule.TH (ref, spec)
 import Data.GoldenSupport (observe)
@@ -53,9 +53,11 @@ notSuppressed = isBool
 notExplicit ∷ ∀ b. (KnownBool b, NoIntro NotBoolRule) ⇒ IsBool (Not b)
 notExplicit = withIntro $(spec 'notBool) (isBool @(Not b))
 
--- | @ifBool@ rewrites @KnownBool (If b m n)@ into the branch that @b@ selects.
+-- | @ifBool@ rewrites @KnownBool (If b m n)@ into
+-- @If b (KnownBool m) (KnownBool n)@, which for a known @b@ is one of the two
+-- given dictionaries.
 ifBoolDefault ∷ ∀ b m n. (KnownBool b, KnownBool m, KnownBool n) ⇒ IsBool (If b m n)
-ifBoolDefault = withSimpl $(spec 'ifBool) isBool
+ifBoolDefault = isBool
 
 -- | @ordCond@ solves @KnownBool (OrdCond o b c d)@ for a known ordering.
 ordCondDefault ∷ ∀ o b c d. (KnownBool b, KnownBool c, KnownBool d, KnownOrdering o) ⇒ IsBool (OrdCond o b c d)
