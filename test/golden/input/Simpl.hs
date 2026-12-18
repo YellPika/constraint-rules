@@ -69,20 +69,20 @@ wanted₃ = withSimpl $(TH.spec 'proof₂) (Nothing @(Foo Int))
 
 -- | A wanted class constraint is a type error without a rule.
 wanted₄ ∷ ()
-wanted₄ = testEq @(Foo Int) Dict 0
+wanted₄ = testEq @(Foo Int) Dict
 
 -- | A requested rule rewrites a wanted class constraint, with evidence that
 -- throws.
 wanted₅ ∷ ()
-wanted₅ = withSimpl $(TH.spec 'proof₁) (testEq @(Foo Int) Dict 0)
+wanted₅ = withSimpl $(TH.spec 'proof₁) (testEq @(Foo Int) Dict)
 
 -- | A requested rule rewrites a wanted class constraint.
 wanted₆ ∷ ()
-wanted₆ = withSimpl $(TH.spec 'proof₂) (testEq @(Foo Int) Dict 0)
+wanted₆ = withSimpl $(TH.spec 'proof₂) (testEq @(Foo Int) Dict)
 
 -- | A rule that is not requested does not rewrite the given @Eq (Foo a)@.
 given₁ ∷ ()
-given₁ = withEq @Int (testEq @Int go 0)
+given₁ = withEq @Int (testEq @Int go)
  where
   go ∷ Eq (Foo a) ⇒ Dict (Eq a)
   go = Dict
@@ -90,14 +90,14 @@ given₁ = withEq @Int (testEq @Int go 0)
 -- | A requested rule rewrites a given class constraint, with evidence that
 -- throws.
 given₂ ∷ ()
-given₂ = withEq @Int (testEq @Int go 0)
+given₂ = withEq @Int (testEq @Int go)
  where
   go ∷ Eq (Foo a) ⇒ Dict (Eq a)
   go = withSimpl $(TH.spec 'proof₁) Dict
 
 -- | A requested rule rewrites a given class constraint.
 given₃ ∷ ()
-given₃ = withEq @Int (testEq @Int go 0)
+given₃ = withEq @Int (testEq @Int go)
  where
   go ∷ Eq (Foo a) ⇒ Dict (Eq a)
   go = withSimpl $(TH.spec 'proof₂) Dict
@@ -105,25 +105,25 @@ given₃ = withEq @Int (testEq @Int go 0)
 -- | With no rule requested, a constraint buried inside two others is left
 -- alone.
 nested₁ ∷ ()
-nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int))))) 0
+nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int)))))
 
 -- | One requested rule rewrites a constraint at every layer of a type it is
 -- nested in.
 nested₂ ∷ ()
 nested₂ =
   withSimpl $(TH.spec 'proof₂) $
-    testEq @Int (Dict @(Eq (Foo (Foo (Foo Int))))) 0
+    testEq @Int (Dict @(Eq (Foo (Foo (Foo Int)))))
 
 -- | With no rule requested, neither of two goals in the same type is rewritten.
 multiple₁ ∷ ()
-multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
 
 -- | Two requested rules rewrite the two goals, each matching one of them.
 multiple₂ ∷ ()
 multiple₂ =
   withSimpl $(TH.spec 'proof₂)
     $ withSimpl $(TH.spec 'proof₃)
-    $ testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+    $ testEq @(Bar Int) (Dict @(Eq (Foo Int)))
 
 -- | A rule stated with a heterogeneous equality matches applications whose
 -- arguments have different kinds.

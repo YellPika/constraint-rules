@@ -17,6 +17,7 @@ extra-source-files:
   test/golden/expected/Deferred.out
   test/golden/expected/Deriv.out
   test/golden/expected/Edge.out
+  test/golden/expected/Imports.out
   test/golden/expected/Intro.out
   test/golden/expected/Malformed.out
   test/golden/expected/MalformedDefault.out
@@ -29,6 +30,9 @@ extra-source-files:
   test/golden/input/Deriv/Rules.hs
   test/golden/input/Edge/Edge.hs
   test/golden/input/Edge/Rules.hs
+  test/golden/input/Imports/Imports.hs
+  test/golden/input/Imports/WithoutRule.hs
+  test/golden/input/Imports/WithRule.hs
   test/golden/input/Intro.hs
   test/golden/input/Malformed.hs
   test/golden/input/MalformedDefault/BadDefaultRule.hs

@@ -63,8 +63,8 @@ explicit = withIntro $(spec 'proof₂) (natVal (Proxy @(x + 5)))
 nestedUnsolved ∷ ∀ x y. (KnownNat x, KnownNat y) ⇒ Natural
 nestedUnsolved = natVal (Proxy @(x + y + 5))
 
--- | One explicitly requested rule solves the outer constraint; the inner one
--- is left for GHC, which fails on it.
+-- | A requested rule is applied again to the constraint its own rewrite
+-- exposes, so both @x + y@ and @(x + y) + 5@ are solved.
 nested ∷ ∀ x y. (KnownNat x, KnownNat y) ⇒ Natural
 nested = withIntro $(spec 'proof₂) (natVal (Proxy @(x + y + 5)))
 

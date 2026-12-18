@@ -7,15 +7,15 @@ test/golden/input/MalformedDefault/BadDefaultRule.hs:16:1: warning:
 16 | badRule = undefined
    | ^^^^^^^
 
-test/golden/input/MalformedDefault/MalformedDefault.hs:20:32: warning:
+test/golden/input/MalformedDefault/MalformedDefault.hs:21:32: warning:
     [(BadDefaultRule.badRule Vanilla
-        imported from ‘BadDefaultRule’ at test/golden/input/MalformedDefault/MalformedDefault.hs:13:24-30
+        imported from ‘BadDefaultRule’ at test/golden/input/MalformedDefault/MalformedDefault.hs:14:24-30
         (and originally defined
            at test/golden/input/MalformedDefault/BadDefaultRule.hs:16:1-7),
       BadDefaultRule.badRule,
       Simpl)]
    |
-20 | use = withTrace @"Annotations" (badRule @Int `seq` ())
+21 | use = withTrace @"Annotations" (badRule @Int `seq` ())
    |                                ^^^^^^^^^^^^^^^^^^^^^^^
 
 === ghc exit === 0

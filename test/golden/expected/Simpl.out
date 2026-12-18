@@ -12,20 +12,11 @@ test/golden/input/Simpl.hs:60:11: warning: [GHC-83865] [-Wdeferred-type-errors]
 test/golden/input/Simpl.hs:72:29: warning: [GHC-39999] [-Wdeferred-type-errors]
     • No instance for ‘Eq (Foo Int)’ arising from a use of ‘Dict’
     • In the second argument of ‘testEq’, namely ‘Dict’
-      In the expression: testEq @(Foo Int) Dict 0
-      In an equation for ‘wanted₄’: wanted₄ = testEq @(Foo Int) Dict 0
+      In the expression: testEq @(Foo Int) Dict
+      In an equation for ‘wanted₄’: wanted₄ = testEq @(Foo Int) Dict
    |
-72 | wanted₄ = testEq @(Foo Int) Dict 0
+72 | wanted₄ = testEq @(Foo Int) Dict
    |                             ^^^^
-
-test/golden/input/Simpl.hs:72:34: warning: [GHC-39999] [-Wdeferred-type-errors]
-    • No instance for ‘Num (Foo Int)’ arising from the literal ‘0’
-    • In the third argument of ‘testEq’, namely ‘0’
-      In the expression: testEq @(Foo Int) Dict 0
-      In an equation for ‘wanted₄’: wanted₄ = testEq @(Foo Int) Dict 0
-   |
-72 | wanted₄ = testEq @(Foo Int) Dict 0
-   |                                  ^
 
 test/golden/input/Simpl.hs:88:8: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘Eq a’ arising from a use of ‘Dict’
@@ -41,7 +32,7 @@ test/golden/input/Simpl.hs:88:8: warning: [GHC-39999] [-Wdeferred-type-errors]
       In an equation for ‘go’: go = Dict
       In an equation for ‘given₁’:
           given₁
-            = withEq @Int (testEq @Int go 0)
+            = withEq @Int (testEq @Int go)
             where
                 go :: Eq (Foo a) => Dict (Eq a)
                 go = Dict
@@ -55,22 +46,22 @@ test/golden/input/Simpl.hs:108:24: warning: [GHC-83865] [-Wdeferred-type-errors]
         Actual: Dict (Eq (Foo (Foo (Foo Int))))
     • In the second argument of ‘testEq’, namely
         ‘(Dict @(Eq (Foo (Foo (Foo Int)))))’
-      In the expression: testEq @Int (Dict @(Eq (Foo (Foo (Foo Int))))) 0
+      In the expression: testEq @Int (Dict @(Eq (Foo (Foo (Foo Int)))))
       In an equation for ‘nested₁’:
-          nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int))))) 0
+          nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int)))))
     |
-108 | nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int))))) 0
+108 | nested₁ = testEq @Int (Dict @(Eq (Foo (Foo (Foo Int)))))
     |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 test/golden/input/Simpl.hs:119:32: warning: [GHC-39999] [-Wdeferred-type-errors]
     • No instance for ‘Eq (Bar Int)’ arising from a use of ‘Dict’
     • In the second argument of ‘testEq’, namely
         ‘(Dict @(Eq (Foo Int)))’
-      In the expression: testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+      In the expression: testEq @(Bar Int) (Dict @(Eq (Foo Int)))
       In an equation for ‘multiple₁’:
-          multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+          multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
     |
-119 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+119 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
     |                                ^^^^
 
 test/golden/input/Simpl.hs:119:32: warning: [GHC-83865] [-Wdeferred-type-errors]
@@ -80,22 +71,12 @@ test/golden/input/Simpl.hs:119:32: warning: [GHC-83865] [-Wdeferred-type-errors]
         Actual: Dict (Eq (Foo Int))
     • In the second argument of ‘testEq’, namely
         ‘(Dict @(Eq (Foo Int)))’
-      In the expression: testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+      In the expression: testEq @(Bar Int) (Dict @(Eq (Foo Int)))
       In an equation for ‘multiple₁’:
-          multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+          multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
     |
-119 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
+119 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int)))
     |                                ^^^^^^^^^^^^^^^^^^^^
-
-test/golden/input/Simpl.hs:119:54: warning: [GHC-39999] [-Wdeferred-type-errors]
-    • No instance for ‘Num (Bar Int)’ arising from the literal ‘0’
-    • In the third argument of ‘testEq’, namely ‘0’
-      In the expression: testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
-      In an equation for ‘multiple₁’:
-          multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
-    |
-119 | multiple₁ = testEq @(Bar Int) (Dict @(Eq (Foo Int))) 0
-    |                                                      ^
 
 === ghc exit === 0
 === program ===

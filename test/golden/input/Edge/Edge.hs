@@ -14,8 +14,11 @@
 
 -- | Rule matching and suppression.
 --
--- The rules this fixture suppresses are declared in "Rules" and imported here,
--- because an annotated rule is applied automatically only where it is imported.
+-- Every suppression here has a case right above it showing that the rule
+-- applies when it is not suppressed. Two sources of default rules are
+-- involved: the ones declared in "Rules" and the ones imported from
+-- "Data.Constraint.Rule.Nat", since an annotated rule is applied automatically
+-- only where its name is imported.
 module Edge (main) where
 
 import Data.Constraint (Dict (..), evidence, withDict)

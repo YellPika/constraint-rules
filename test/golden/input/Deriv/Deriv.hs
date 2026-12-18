@@ -48,10 +48,16 @@ suppressed = targetVal @a
 explicitUnderNoDeriv ∷ ∀ a. (NoDeriv DeriveTargetRule, Source a) ⇒ Int
 explicitUnderNoDeriv = withDeriv $(spec 'deriveTarget) (targetVal @a)
 
--- | A locally introduced @ignoreDeriv@ cannot suppress a @Deriv@ rule: the
+-- | A locally introduced @ignoreDeriv@ does not suppress the default rule: the
 -- plugin fires derivation rules as soon as it sees a round with no wanted
 -- constraints, which can happen before the @Ignore@ constraint reaches the
--- givens. Requesting the rule explicitly still works.
+-- givens, so the fact is derived anyway. Suppression has to come from a
+-- signature, as in @suppressed@ above.
+ignoreDerivDoesNotSuppress ∷ ∀ a. Source a ⇒ Int
+ignoreDerivDoesNotSuppress =
+  ignoreDeriv (Proxy @DeriveTargetRule) (targetVal @a)
+
+-- | Requesting the rule explicitly works under @ignoreDeriv@.
 explicitUnderIgnoreDeriv ∷ ∀ a. Source a ⇒ Int
 explicitUnderIgnoreDeriv =
   ignoreDeriv (Proxy @DeriveTargetRule) $
@@ -65,4 +71,5 @@ main = do
   observe "multipleDefaults" (multipleDefaults @Int)
   observe "suppressed" (suppressed @Int)
   observe "explicitUnderNoDeriv" (explicitUnderNoDeriv @Int)
+  observe "ignoreDerivDoesNotSuppress" (ignoreDerivDoesNotSuppress @Int)
   observe "explicitUnderIgnoreDeriv" (explicitUnderIgnoreDeriv @Int)

@@ -16,6 +16,7 @@
 module Golden (goldenTests) where
 
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (SomeException, throwIO, try)
 import Control.Monad (unless, when)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
@@ -26,6 +27,7 @@ import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileE
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (dropExtension, takeBaseName, takeDirectory, takeFileName, (<.>), (</>))
+import System.IO (Handle)
 import System.Process (StdStream (CreatePipe), createProcess, proc, std_err, std_out, waitForProcess)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Golden (goldenVsString)
@@ -67,6 +69,7 @@ fixtures =
   , Fixture "Simpl" Run "test/golden/input/Simpl.hs"
   , Fixture "Edge" Run "test/golden/input/Edge"
   , Fixture "Deriv" Run "test/golden/input/Deriv"
+  , Fixture "Imports" Run "test/golden/input/Imports"
   , Fixture "Malformed" Compile "test/golden/input/Malformed.hs"
   , Fixture "MalformedDefault" Compile "test/golden/input/MalformedDefault"
   , Fixture "Deferred" Compile "test/golden/input/Deferred.hs"
@@ -104,7 +107,18 @@ runFixture fx = do
     Run → do
       let exe = dir </> programName
       built ← doesFileExist exe
-      unless built (ioError (userError (fixtureName fx ++ " did not compile:" ++ BC.unpack stdErr)))
+      unless
+        built
+        ( ioError
+            ( userError
+                ( fixtureName fx
+                    ++ " did not compile (GHC exit "
+                    ++ show code
+                    ++ "):\n"
+                    ++ BC.unpack (normalize dir diagnostics)
+                )
+            )
+        )
       (pCode, pOut, pErr) ← runProcess exe []
       let program = section "program" (pOut <> pErr) <> exitSection "program" pCode
       pure (normalize dir (diagnostics <> program))
@@ -168,12 +182,22 @@ runProcess exe args = do
   -- would deadlock once the other pipe's buffer is full.
   outVar ← newEmptyMVar
   errVar ← newEmptyMVar
-  _ ← forkIO (B.hGetContents outH >>= putMVar outVar)
-  _ ← forkIO (B.hGetContents errH >>= putMVar errVar)
+  _ ← forkIO (readHandle outH >>= putMVar outVar)
+  _ ← forkIO (readHandle errH >>= putMVar errVar)
   code ← waitForProcess ph
-  out ← takeMVar outVar
-  err ← takeMVar errVar
+  out ← joinReader =<< takeMVar outVar
+  err ← joinReader =<< takeMVar errVar
   pure (code, out, err)
+
+-- | Read a handle to the end, reporting a failure as a value. A reader that
+-- throws must still fill its 'MVar', or joining the two readers would wait
+-- forever instead of failing the test.
+readHandle ∷ Handle → IO (Either SomeException ByteString)
+readHandle h = try (B.hGetContents h)
+
+-- | Recover what a reader thread produced, rethrowing its failure.
+joinReader ∷ Either SomeException a → IO a
+joinReader = either throwIO pure
 
 -- | The compiler driver to invoke, as a program and its leading arguments.
 --

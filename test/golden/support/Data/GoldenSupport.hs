@@ -21,7 +21,7 @@ module Data.GoldenSupport (
 ) where
 
 import Control.Exception (Exception, SomeException (SomeException), evaluate, throw, try)
-import Data.Constraint (Dict (..))
+import Data.Constraint (Dict (..), withDict)
 import Data.Type.Equality (type (~~))
 import Data.Typeable (typeOf)
 import Unsafe.Coerce (unsafeCoerce)
@@ -55,9 +55,11 @@ unsafeDict = unsafeCoerce (Dict ∷ Dict (() ~ ()))
 coerceDict ∷ ∀ c d. Dict c → Dict d
 coerceDict = unsafeCoerce
 
--- | Use a @'Dict (Eq a)@ evidence, so that a rule providing it is observable.
-testEq ∷ Dict (Eq a) → a → ()
-testEq Dict x = x == x `seq` ()
+-- | Force the dictionary that a @'Dict (Eq a)@ evidence carries, so that the
+-- evidence a rule produced is observable. Nothing else about @a@ is asked for:
+-- no value of it is needed, and no other class of it is wanted.
+testEq ∷ ∀ a. Dict (Eq a) → ()
+testEq d = withDict d (seq ((==) ∷ a → a → Bool) ())
 
 -- | Print a label with either the value of an expression or, when evaluating
 -- it throws, the type of the exception. Type errors are deferred, so an

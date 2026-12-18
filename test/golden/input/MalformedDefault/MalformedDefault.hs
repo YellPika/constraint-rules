@@ -5,9 +5,10 @@
 {-# OPTIONS_GHC -Wno-simplifiable-class-constraints #-}
 {-# OPTIONS_GHC -fplugin=Data.Constraint.Rule.Plugin #-}
 
--- | The module that imports the malformed default rule. The plugin reports it
--- here, where the rule would be applied, and skips it rather than failing the
--- module that declares it.
+-- | The module that imports the malformed default rule. The plugin collects
+-- default rules while compiling this module, so this is where it notices that
+-- the imported one is malformed and skips it; the warning itself points at the
+-- declaration in "BadDefaultRule".
 module MalformedDefault where
 
 import BadDefaultRule (badRule)

@@ -1,15 +1,15 @@
 === diagnostics ===
-test/golden/input/Edge/Edge.hs:51:16: warning: [GHC-18872] [-Wdeferred-type-errors]
+test/golden/input/Edge/Edge.hs:54:16: warning: [GHC-18872] [-Wdeferred-type-errors]
     • Couldn't match type: F A
                      with: G A
         arising from a use of ‘Dict’
     • In the expression: Dict
       In an equation for ‘chainNoSimpl’: chainNoSimpl = Dict
    |
-51 | chainNoSimpl = Dict
+54 | chainNoSimpl = Dict
    |                ^^^^
 
-test/golden/input/Edge/Edge.hs:55:51: warning: [GHC-18872] [-Wdeferred-type-errors]
+test/golden/input/Edge/Edge.hs:58:51: warning: [GHC-18872] [-Wdeferred-type-errors]
     • Couldn't match type: F A
                      with: G A
         arising from a use of ‘Dict’
@@ -18,10 +18,10 @@ test/golden/input/Edge/Edge.hs:55:51: warning: [GHC-18872] [-Wdeferred-type-erro
       In an equation for ‘chainIgnoreSimpl’:
           chainIgnoreSimpl = ignoreSimpl (Proxy @ChainRule) Dict
    |
-55 | chainIgnoreSimpl = ignoreSimpl (Proxy @ChainRule) Dict
+58 | chainIgnoreSimpl = ignoreSimpl (Proxy @ChainRule) Dict
    |                                                   ^^^^
 
-test/golden/input/Edge/Edge.hs:88:57: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/input/Edge/Edge.hs:91:57: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘Data.Constraint.Rule.Bool.KnownBool (x == 5)’
         arising from a use of ‘isBool’
       from the context: KnownNat x
@@ -29,11 +29,11 @@ test/golden/input/Edge/Edge.hs:88:57: warning: [GHC-39999] [-Wdeferred-type-erro
                    ignoreIntroDefault :: forall (x :: GHC.Internal.TypeNats.Nat).
                                          KnownNat x =>
                                          IsBool (x == 5)
-        at test/golden/input/Edge/Edge.hs:87:1-54
+        at test/golden/input/Edge/Edge.hs:90:1-54
       or from: Data.Constraint.Rule.NoIntro EqualNatRule
         bound by a type expected by the context:
                    Data.Constraint.Rule.NoIntro EqualNatRule => IsBool (x == 5)
-        at test/golden/input/Edge/Edge.hs:88:56-73
+        at test/golden/input/Edge/Edge.hs:91:56-73
     • In the second argument of ‘ignoreIntro’, namely
         ‘(isBool @(x == 5))’
       In the expression:
@@ -42,7 +42,7 @@ test/golden/input/Edge/Edge.hs:88:57: warning: [GHC-39999] [-Wdeferred-type-erro
           ignoreIntroDefault
             = ignoreIntro (Proxy @EqualNatRule) (isBool @(x == 5))
    |
-88 | ignoreIntroDefault = ignoreIntro (Proxy @EqualNatRule) (isBool @(x == 5))
+91 | ignoreIntroDefault = ignoreIntro (Proxy @EqualNatRule) (isBool @(x == 5))
    |                                                         ^^^^^^
 
 === ghc exit === 0

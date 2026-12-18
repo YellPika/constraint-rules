@@ -27,5 +27,6 @@ defaultWanted: 1
 multipleDefaults: (1,2)
 suppressed: TypeError
 explicitUnderNoDeriv: 1
+ignoreDerivDoesNotSuppress: 1
 explicitUnderIgnoreDeriv: 1
 === program exit === 0

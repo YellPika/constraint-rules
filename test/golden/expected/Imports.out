@@ -1,0 +1,23 @@
+=== diagnostics ===
+test/golden/input/Imports/WithoutRule.hs:21:7: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • Could not deduce ‘KnownBool
+                          (GHC.Internal.Data.Type.Ord.OrdCond
+                             (GHC.Internal.TypeNats.Internal.CmpNat x 5) True True False)’
+        arising from a use of ‘isBool’
+      from the context: KnownNat x
+        bound by the type signature for:
+                   leq :: forall (x :: GHC.Internal.TypeNats.Nat).
+                          KnownNat x =>
+                          IsBool (x <=? 5)
+        at test/golden/input/Imports/WithoutRule.hs:20:1-40
+    • In the expression: isBool
+      In an equation for ‘leq’: leq = isBool
+   |
+21 | leq = isBool
+   |       ^^^^^^
+
+=== ghc exit === 0
+=== program ===
+withRule: IsTrue
+withoutRule: TypeError
+=== program exit === 0
