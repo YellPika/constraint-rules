@@ -78,9 +78,10 @@ goldenTests = do
     )
 
 -- | Upper bound on concurrently running fixtures, since each one compiles with
--- GHC and the compiler is memory-hungry.
+-- GHC and the compiler is memory-hungry. Two at a time stays within small
+-- container memory limits; pass @-j@ to raise it.
 maxTestThreads ∷ Int
-maxTestThreads = 4
+maxTestThreads = 2
 
 -- | One fixture as a test: compare its output with its golden file, or rewrite
 -- the golden file when accepting.
@@ -154,7 +155,7 @@ runFixture root variant fx = do
       let exe = dir </> programName
       built ← doesFileExist exe
       unless
-        built
+        (code == ExitSuccess && built)
         ( ioError
             ( userError
                 ( fixtureId fx
