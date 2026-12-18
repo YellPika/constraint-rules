@@ -14,7 +14,7 @@ import Data.Constraint (Dict (..), evidence)
 import Data.Constraint.Nat (Gcd, Lcm)
 import qualified Data.Constraint.Nat as Nat
 import Data.Constraint.Rule (RuleUsage (..))
-import Data.Constraint.Rule.Bool (KnownBool, KnownOrdering (..))
+import Data.Constraint.Rule.Bool (KnownBool, KnownOrdering)
 import Data.Proxy (Proxy (..))
 import Data.Type.Bool (If)
 import Data.Type.Equality (type (==))

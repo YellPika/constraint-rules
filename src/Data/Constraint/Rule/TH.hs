@@ -31,7 +31,7 @@ close
       rule ∷ Name → Q a
 
     instance Rule Type where
-      rule = ruleType
+      rule = ref
 
     instance Rule Exp where
       rule = ruleExp
@@ -60,17 +60,14 @@ ref ∷ Name → Q Type
 ref (Name (OccName name) (NameG VarName _ (ModName md))) = [t|'RuleName $(litT (strTyLit md)) $(litT (strTyLit name))|]
 ref _ = error "ref: Expected top-level function name"
 
-ruleType ∷ Name → Q Type
-ruleType = ref
-
 ruleExp ∷ Name → Q Exp
-ruleExp name = [e|Proxy @($(rule name))|]
+ruleExp name = [e|Proxy @($(ref name))|]
 
 specType ∷ Name → [Q Type] → Q Type
 specType name args = [t|'RuleSpec $(rule name) $(list (reverse args))|]
 
 specExp ∷ Name → [Q Type] → Q Exp
-specExp name args = [e|Proxy @($(specHelper name args))|]
+specExp name args = [e|Proxy @($(specType name args))|]
 
 list ∷ [Q Type] → Q Type
 list [] = [t|'[]|]

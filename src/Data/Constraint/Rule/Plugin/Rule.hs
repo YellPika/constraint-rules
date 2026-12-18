@@ -49,9 +49,6 @@ instance Outputable Rule where
       <+> "⇒"
       <+> ppr ruleGoal
 
-ruleName ∷ Rule → Name
-ruleName = varName . ruleDef
-
 ruleUsage ∷ Rule → RuleUsage
 ruleUsage Rule{ruleGoal = IntroGoal _} = Intro
 ruleUsage Rule{ruleGoal = DerivGoal _} = Deriv
@@ -73,7 +70,7 @@ findRules givens = do
   (specifieds, givens') ← findSpecifiedRules givens
   defaults ← findDefaultRules
   let defaults' =
-        filter (\rule → (ruleUsage rule, ruleName rule) `notElem` ignored) defaults
+        filter (\rule → (ruleUsage rule, varName (ruleDef rule)) `notElem` ignored) defaults
       -- Specified rules take precedence over default rules. Ignore constraints
       -- only suppress default rules; explicitly requested rules still apply.
       rules = sortOn ruleUsage (specifieds ++ defaults')
@@ -98,10 +95,10 @@ findSpecifiedRules cts = do
   go ct@(ctPred → t@(UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]])) = runMaybeT do
     let spn = ctSpan ct
     name ← MaybeT (lookupName spn md nm)
-    Rule{ruleArgs = _, ..} ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
-    let ruleArgs = mkTvSubstPrs (zip ruleVars args)
-    checkArgs spn emptyTCvSubst t ruleVars args
-    pure Rule{..}
+    rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
+    let vars = ruleVars rule
+    checkArgs spn emptySubst t vars args
+    pure rule{ruleArgs = mkTvSubstPrs (zip vars args)}
   go ct@(ctPred → t@(UseTy _)) = do
     addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
     pure Nothing
@@ -116,7 +113,7 @@ findDefaultRules = do
 
   (gblEnv, _) ← getEnvs
 
-  let elts = filter (not . isLocalGRE) (occEnvElts (tcg_rdr_env gblEnv))
+  let elts = filter (not . isLocalGRE) (globalRdrEnvElts (tcg_rdr_env gblEnv))
       annotd =
         [ (elt, name, kind)
         | elt ← elts
@@ -125,15 +122,19 @@ findDefaultRules = do
         ]
   trace @"Annotations" (ppr annotd)
 
-  locd ← traverse (\(elt, name, kind) → (,,,) elt name kind <$> getCtLocM (OccurrenceOf name) Nothing) annotd
-  mapMaybeM (\(elt, name, kind, loc) → makeRule (Just elt) loc kind name) locd
+  mapMaybeM
+    ( \(elt, name, kind) → do
+        loc ← getCtLocM (OccurrenceOf name) Nothing
+        makeRule (Just elt) loc kind name
+    )
+    annotd
 
 makeRule ∷ (Definitions, Messages, TraceKeys) ⇒ Maybe GlobalRdrElt → CtLoc → RuleUsage → Name → TcPluginM (Maybe Rule)
 makeRule ruleElt ruleLoc kind name = runMaybeT do
   ruleDef ← MaybeT (lookupVar name)
   spn ← lift (ruleSpan ruleElt ruleLoc name)
   (ruleVars, ruleCts, goalTy) ← parseRuleType ruleElt spn name (varType ruleDef)
-  let ruleArgs = emptyTCvSubst
+  let ruleArgs = emptySubst
   ruleGoal ← parseRuleGoal ruleElt spn name kind goalTy
   checkRuleVars ruleElt spn name kind ruleVars ruleCts ruleGoal
   pure Rule{..}

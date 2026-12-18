@@ -18,7 +18,7 @@ module Data.Constraint.Rule.Plugin.Equiv (
 import Data.Constraint.Rule.Plugin.Prelude
 
 import Control.Applicative (Alternative (..))
-import Control.Monad (guard, zipWithM)
+import Control.Monad (guard)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State (StateT (..), get, put)
 import Data.Bifunctor (first)
@@ -67,19 +67,22 @@ flattenInst (ETyCon c ts) = do
 flattenInst (EAtomic t) = (t, mkNomReflCo t) :| []
 
 containsCo ∷ Alternative f ⇒ EquivClass → Type → f Coercion
-containsCo (EquivClass ty' _) ty = asum (fmap go ty')
+containsCo = matchEquiv containsCo
+
+-- | Match an 'EquivClass' structurally against a type, using the given
+-- recursive matcher for subterms.
+matchEquiv ∷ Alternative f ⇒ (EquivClass → Type → f Coercion) → EquivClass → Type → f Coercion
+matchEquiv rec (EquivClass ty' _) ty = asum (fmap go ty')
  where
   go (EApp t' u', coe) | Just (t, u) ← splitAppTy_maybe ty = do
-    coe₁ ← containsCo t' t
-    coe₂ ← containsCo u' u
+    coe₁ ← rec t' t
+    coe₂ ← rec u' u
     pure (mkTransCo coe (mkAppCo coe₁ coe₂))
   go (ETyCon c' ts', coe) | Just (c, ts) ← splitTyConApp_maybe ty = do
     guard (c == c' && length ts == length ts')
-    coes ← zipWithM containsCo ts' ts
+    coes ← traverse (uncurry rec) (zip ts' ts)
     pure (mkTransCo coe (mkTyConAppCo Nominal c coes))
-  go (EAtomic t, coe) = do
-    guard (eqType t ty)
-    pure coe
+  go (EAtomic t, coe) | eqType t ty = pure coe
   go _ = empty
 
 contains ∷ EquivClass → Type → Bool
@@ -138,20 +141,7 @@ match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template
       put σ'
       _ ← match (substTyAddInScope σ' (varType x)) goalKind
       pure coe
-match template (EquivClass goal _) = asum (fmap go goal)
- where
-  go (EApp t' u', coe) | Just (t, u) ← splitAppTy_maybe template = do
-    coe₁ ← match t t'
-    coe₂ ← match u u'
-    pure (mkTransCo coe (mkAppCo coe₁ coe₂))
-  go (ETyCon c' ts', coe) | Just (c, ts) ← splitTyConApp_maybe template = do
-    guard (c == c' && length ts == length ts')
-    coes ← zipWithM match ts ts'
-    pure (mkTransCo coe (mkTyConAppCo Nominal c coes))
-  go (EAtomic t, coe) = do
-    guard (eqType t template)
-    pure coe
-  go _ = empty
+match template ec = matchEquiv (flip match) ec template
 
 matchAny ∷ [Type] → [(EquivClass, a)] → StateT TCvSubst [] [(a, Coercion)]
 matchAny [] _ = pure []

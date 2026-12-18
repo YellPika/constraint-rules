@@ -7,12 +7,10 @@ module Data.Constraint.Rule.Plugin.Prelude (
   addErrAt,
   addUsedGREs,
   addWarnAt,
-  emptyTCvSubst,
   getCtLocM,
   getDynFlags,
   getSrcSpanM,
   grePrintableName,
-  occEnvElts,
   TCvSubst,
   mkInvisFunTys,
   mkLocalId,
@@ -203,7 +201,7 @@ import qualified GHC.Tc.Plugin as GHC.Internal
 import qualified GHC.Tc.Utils.Monad as GHC.Internal
 import qualified GHC.Tc.Utils.TcType as GHC.Internal
 
-data PluginDiagnostic = PluginDiagnostic WarnReason SDoc
+data PluginDiagnostic = PluginDiagnostic DiagnosticReason SDoc
 newtype PluginDiagnosticOpts = PluginDiagnosticOpts ()
 
 instance HasDefaultDiagnosticOpts PluginDiagnosticOpts where
@@ -216,19 +214,12 @@ instance Diagnostic PluginDiagnostic where
   diagnosticHints _ = []
   diagnosticCode _ = Nothing
 
-pluginDiagnostic ∷ WarnReason → SDoc → GHC.TcRnMessage
+pluginDiagnostic ∷ DiagnosticReason → SDoc → GHC.TcRnMessage
 pluginDiagnostic reason msg =
   GHC.TcRnUnknownMessage
     (UnknownDiagnostic (const (PluginDiagnosticOpts ())) (PluginDiagnostic reason msg))
 
 type TCvSubst = Subst
-type WarnReason = DiagnosticReason
-
-emptyTCvSubst ∷ TCvSubst
-emptyTCvSubst = emptySubst
-
-occEnvElts ∷ GlobalRdrEnv → [GlobalRdrElt]
-occEnvElts = globalRdrEnvElts
 
 addErrAt ∷ SrcSpan → SDoc → TcPluginM ()
 addErrAt spn msg =
@@ -240,7 +231,7 @@ addUsedGREs xs =
   unsafeTcPluginTcM
     (GHC.Internal.addUsedGREs GHC.NoDeprecationWarnings xs)
 
-addWarnAt ∷ WarnReason → SrcSpan → SDoc → TcPluginM ()
+addWarnAt ∷ DiagnosticReason → SrcSpan → SDoc → TcPluginM ()
 addWarnAt rsn spn msg =
   unsafeTcPluginTcM
     ( do

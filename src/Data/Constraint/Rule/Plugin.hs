@@ -131,7 +131,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
           <+> ppr σ'
     cachedExpr ← cached goal
     cachedEv ← caseDictExpr cachedExpr Var
-    case (noWanteds, getClassPredTys_maybe (ctPred ct)) of
+    case (noWanteds, getClassPredTys_maybe source) of
       (True, Just _) → do
         if eqType source target
           then do
@@ -180,13 +180,14 @@ dictGoal ruleExpr = goal
 
 caseDictExpr ∷ CoreExpr → (Var → CoreExpr) → TcPluginM CoreExpr
 caseDictExpr dictExpr body = do
-  let (dictTyCon, [goal]) = splitTyConApp (exprType dictExpr)
+  let dictTy = exprType dictExpr
+      (dictTyCon, [goal]) = splitTyConApp dictTy
       [dictDataCon] = tyConDataCons dictTyCon
   evidence ← (`mkLocalId` goal) <$> newName (mkVarOcc "dict")
   pure
     ( mkSingleAltCase
         dictExpr
-        (mkWildValBinder (exprType dictExpr))
+        (mkWildValBinder dictTy)
         (DataAlt dictDataCon)
         [evidence]
         (body evidence)
