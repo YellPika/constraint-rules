@@ -2,6 +2,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE UnicodeSyntax #-}
 
 -- | Golden tests.
@@ -20,6 +21,10 @@
 -- The suite runs two fixtures at a time by default; pass @-j@ to Tasty (for
 -- example @cabal test --test-options='-j4'@) to override the thread count.
 --
+-- The suite can be run from any directory: it changes to the package root,
+-- which is recorded when this module is compiled, because the fixtures live
+-- there and the goldens record paths relative to it.
+--
 -- Run with @ACCEPT_GOLDENS=1 cabal test@ to rewrite the golden files from the
 -- current output; review the diff before committing it.
 module Golden (goldenTests) where
@@ -31,13 +36,15 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy as BL
+import Data.FileEmbed (makeRelativeToLocationPredicate)
 import Data.List (sort)
 import Data.Maybe (isNothing)
+import Language.Haskell.TH.Syntax (lift)
 
-import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive, removeFile)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive, removeFile, setCurrentDirectory)
 import System.Environment (lookupEnv, setEnv)
 import System.Exit (ExitCode (..))
-import System.FilePath ((<.>), (</>))
+import System.FilePath (normalise, takeExtension, (<.>), (</>))
 import System.IO (Handle, hClose, openTempFile)
 import System.Process (StdStream (CreatePipe), createProcess, proc, std_err, std_out, waitForProcess)
 import Test.Tasty (TestTree, testGroup)
@@ -65,7 +72,7 @@ data Fixture = Fixture
 -- | The golden test tree.
 goldenTests ∷ IO TestTree
 goldenTests = do
-  assertPackageRoot
+  enterPackageRoot
   accept ← (== Just "1") <$> lookupEnv "ACCEPT_GOLDENS"
   fixtures ← discoverFixtures accept
   root ← uniqueBuildRoot
@@ -415,15 +422,26 @@ discoverFixtures accept = do
     let mode = if BC.isInfixOf (BC.pack "main = print") src then Run else Compile
     pure (Fixture group name mode)
 
--- | Refuse to run from anywhere but the package root, because goldens record
--- paths relative to it.
-assertPackageRoot ∷ IO ()
-assertPackageRoot = do
+-- | Run from the package root, since the fixtures live there and the goldens
+-- record paths relative to it.
+enterPackageRoot ∷ IO ()
+enterPackageRoot = do
+  setCurrentDirectory packageRoot
   here ← doesDirectoryExist "test/golden"
   unless
     here
     ( ioError
         ( userError
-            "Golden.hs: not running from the package root; run the tests with `cabal test`."
+            ("Golden.hs: no fixtures in " ++ packageRoot ++ "; was this test suite built elsewhere?")
         )
     )
+
+-- | The directory holding @constraint-rules.cabal@, found where this module was
+-- compiled. Every path the suite uses is resolved from it, which is what lets
+-- the test executable run from any directory.
+packageRoot ∷ FilePath
+packageRoot =
+  $( do
+       root ← makeRelativeToLocationPredicate ((== ".cabal") . takeExtension) "."
+       lift (normalise root)
+   )
