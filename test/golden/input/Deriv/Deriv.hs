@@ -28,7 +28,9 @@ type DeriveTargetRule = $(ref 'deriveTarget)
 explicitWanted ∷ ∀ a. Source a ⇒ Int
 explicitWanted = withDeriv $(spec 'deriveTarget) (targetVal @a)
 
--- | A @Deriv@ rule with no pending wanted constraint still type checks.
+-- | A @Deriv@ rule is applied even when no wanted constraint is waiting for it.
+-- This is a smoke test for the round that has nothing to do: nothing observable
+-- depends on the rule having fired, so the case would print @()@ either way.
 noWanteds ∷ ∀ a. Source a ⇒ ()
 noWanteds = withDeriv $(spec 'deriveTarget) ()
 
