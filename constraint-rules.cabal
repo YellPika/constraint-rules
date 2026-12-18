@@ -41,10 +41,6 @@ extra-source-files:
   test/golden/Bool/OrdCondOther/OrdCondOther.out
   test/golden/Bool/OrDefault/OrDefault.hs
   test/golden/Bool/OrDefault/OrDefault.out
-  test/golden/Deferred/TwoUnsolved/TwoUnsolved.hs
-  test/golden/Deferred/TwoUnsolved/TwoUnsolved.out
-  test/golden/Deferred/Unsolved/Unsolved.hs
-  test/golden/Deferred/Unsolved/Unsolved.out
   test/golden/Deriv/ExplicitUnderIgnoreDeriv/ExplicitUnderIgnoreDeriv.hs
   test/golden/Deriv/ExplicitUnderIgnoreDeriv/ExplicitUnderIgnoreDeriv.out
   test/golden/Deriv/ExplicitUnderNoDeriv/ExplicitUnderNoDeriv.hs

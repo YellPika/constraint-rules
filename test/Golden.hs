@@ -412,6 +412,16 @@ discoverFixtures accept = do
       (accepting || golden `elem` contents)
       (ioError (userError ("Golden.hs: missing golden file " ++ qualifiedName ++ " at " ++ dir </> golden)))
     src ← B.readFile (dir </> source)
+    unless
+      (BC.isInfixOf pluginOption src)
+      ( ioError
+          ( userError
+              ( "Golden.hs: fixture "
+                  ++ qualifiedName
+                  ++ " does not load the constraint-rules plugin"
+              )
+          )
+      )
     let mode = if BC.isInfixOf (BC.pack "main = print") src then Run else Compile
     pure (Fixture group name mode)
 
