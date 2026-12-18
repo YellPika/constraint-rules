@@ -22,7 +22,7 @@ import Data.Constraint.Rule.Plugin.Prelude
 import Control.Applicative (empty)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
-import Data.Either (lefts, rights)
+import Data.Either (partitionEithers)
 import Data.List (nub, sort, sortOn)
 import Data.Maybe (mapMaybe)
 import GHC.Core.TyCo.FVs (tyCoVarsOfTypesList)
@@ -95,7 +95,8 @@ findIgnored = mapMaybeM \ct → go (ctSpan ct) (ctPred ct)
 findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
 findSpecifiedRules cts = do
   results ← traverse (\ct → maybe (Left ct) Right <$> go ct) cts
-  pure (rights results, lefts results)
+  let (cts', rules) = partitionEithers results
+  pure (rules, cts')
  where
   go ct@(ctPred → t@(UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]])) = runMaybeT do
     let spn = ctSpan ct

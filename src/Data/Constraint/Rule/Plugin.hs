@@ -89,24 +89,24 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template, ..} = do
         $$ text "with"
           <+> ppr σ'
 
-    let (_, ruleExpr) = mkRuleExpr ruleDef args (map ctEvExpr evs)
-    openEv ← openDictExpr ruleExpr
+    let ruleExpr = mkRuleExpr ruleDef args (map ctEvExpr evs)
+    openEv ← caseDictExpr ruleExpr Var
     let castExpr = mkCast openEv (mkSubCo (mkSymCo coe))
     pure (pluginOk [(EvExpr castExpr, ct)] (map mkNonCanonical evs))
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   guard (null wanteds)
   (evs, σ) ← runStateT (matchAny ruleCts (givenGoals givens)) ruleArgs
   args ← maybeToList (typeArgs σ ruleVars)
-  let (goal, ruleExpr) = mkRuleExpr ruleDef args (map castEvidence evs)
-  guard (not (isCached goal))
+  let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
+  guard (not (isCached (dictGoal ruleExpr)))
   pure do
     trace @"Deriv" $
       hang (text "Applying Deriv") 4 (ppr rule)
         $$ text "with"
           <+> ppr σ
-    cachedExpr ← cached goal
-    openEv ← openDictExpr ruleExpr
-    cachedEv ← openDictExpr cachedExpr
+    cachedExpr ← cached (dictGoal ruleExpr)
+    openEv ← caseDictExpr ruleExpr Var
+    cachedEv ← caseDictExpr cachedExpr Var
     emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = do
   let noWanteds = null wanteds
@@ -116,8 +116,8 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
   σ ← execStateT (match lhs (equivClass child)) ruleArgs
   (evs, σ') ← runStateT (matchAny ruleCts (givenGoals givens)) σ
   args ← maybeToList (typeArgs σ' ruleVars)
-  let (goal, ruleExpr) = mkRuleExpr ruleDef args (map castEvidence evs)
-  guard (not (isCached goal))
+  let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
+  guard (not (isCached (dictGoal ruleExpr)))
   let source = ctPred ct
       lhs' = substTyAddInScope σ' lhs
       rhs' = substTyAddInScope σ' rhs
@@ -127,13 +127,13 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
       hang (text "Applying Simpl") 4 (ppr rule)
         $$ text "with"
           <+> ppr σ'
-    cachedExpr ← cached goal
-    cachedEv ← openDictExpr cachedExpr
+    cachedExpr ← cached (dictGoal ruleExpr)
+    cachedEv ← caseDictExpr cachedExpr Var
     case (noWanteds, getClassPredTys_maybe (ctPred ct)) of
       (True, Just _) → do
         if eqType source target
           then do
-            openEv ← openDictExpr ruleExpr
+            openEv ← caseDictExpr ruleExpr Var
             emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
           else do
             -- Unpack the rule’s evidence and cast the original given’s evidence
@@ -147,7 +147,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
             -- Every occurrence of @lhs'@ inside @source@ is thereby rewritten
             -- along the rule’s own proof, rather than along an unchecked
             -- fabricated coercion.
-            Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
+            Just (selExpr, coTy) ← pure (ruleWitness (dictGoal ruleExpr) lhs' rhs')
             coName ← newName (mkVarOcc "ruleCo")
             let coVar = mkCoVar coName coTy
                 castExpr =
@@ -160,20 +160,21 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
             cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
             pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
       _ → do
-        openEv ← openDictExpr ruleExpr
+        openEv ← caseDictExpr ruleExpr Var
         emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
 
-mkRuleExpr ∷ Definitions ⇒ Var → [Type] → [EvExpr] → (Type, CoreExpr)
-mkRuleExpr ruleDef args evs = (goal, ruleExpr)
- where
-  ruleExpr =
-    Var ruleDef
-      `mkTyApps` args
-      `mkApps` evs
-  DictTy [goal] = exprType ruleExpr
+mkRuleExpr ∷ Var → [Type] → [EvExpr] → CoreExpr
+mkRuleExpr ruleDef args evs =
+  Var ruleDef
+    `mkTyApps` args
+    `mkApps` evs
 
-openDictExpr ∷ CoreExpr → TcPluginM CoreExpr
-openDictExpr dictExpr = caseDictExpr dictExpr Var
+-- | The constraint a rule dictionary proves, which is the type argument of the
+-- dictionary's type constructor.
+dictGoal ∷ Definitions ⇒ CoreExpr → Type
+dictGoal ruleExpr = goal
+ where
+  DictTy [goal] = exprType ruleExpr
 
 caseDictExpr ∷ CoreExpr → (Var → CoreExpr) → TcPluginM CoreExpr
 caseDictExpr dictExpr body = do
