@@ -246,4 +246,4 @@ test-suite test
   ghc-options:
     -Wall
     -threaded
-    -with-rtsopts=-N
+    -with-rtsopts=-N2

@@ -17,6 +17,9 @@
 -- stripped, and a fixture that prints the same thing with and without the rules
 -- fails unless the program fails with a deferred type error in both builds.
 --
+-- The suite runs two fixtures at a time by default; pass @-j@ to Tasty (for
+-- example @cabal test --test-options='-j4'@) to override the thread count.
+--
 -- Run with @ACCEPT_GOLDENS=1 cabal test@ to rewrite the golden files from the
 -- current output; review the diff before committing it.
 module Golden (goldenTests) where
@@ -30,7 +33,6 @@ import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy as BL
 import Data.List (sort)
 import Data.Maybe (isNothing)
-import GHC.Conc (getNumCapabilities)
 
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive, removeFile)
 import System.Environment (lookupEnv, setEnv)
@@ -38,10 +40,9 @@ import System.Exit (ExitCode (..))
 import System.FilePath ((<.>), (</>))
 import System.IO (Handle, hClose, openTempFile)
 import System.Process (StdStream (CreatePipe), createProcess, proc, std_err, std_out, waitForProcess)
-import Test.Tasty (TestTree, localOption, testGroup)
+import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Golden (goldenVsString)
 import Test.Tasty.HUnit (assertFailure, testCase)
-import Test.Tasty.Runners (NumThreads (..))
 
 -- | How a fixture is exercised.
 data Mode
@@ -69,19 +70,7 @@ goldenTests = do
   fixtures ← discoverFixtures accept
   root ← uniqueBuildRoot
   prepareGhc root
-  capabilities ← getNumCapabilities
-  let threads = max 1 (min maxTestThreads capabilities)
-  pure
-    ( localOption
-        (NumThreads threads)
-        (testGroup "golden" (fmap (goldenFixture accept root) fixtures))
-    )
-
--- | Upper bound on concurrently running fixtures, since each one compiles with
--- GHC and the compiler is memory-hungry. Two at a time stays within small
--- container memory limits; pass @-j@ to raise it.
-maxTestThreads ∷ Int
-maxTestThreads = 2
+  pure (testGroup "golden" (fmap (goldenFixture accept root) fixtures))
 
 -- | One fixture as a test: compare its output with its golden file, or rewrite
 -- the golden file when accepting.
