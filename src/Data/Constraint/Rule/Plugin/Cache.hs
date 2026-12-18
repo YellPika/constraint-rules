@@ -2,7 +2,6 @@
 {-# LANGUAGE ConstraintKinds #-}
 {-# LANGUAGE ImplicitParams #-}
 {-# LANGUAGE UnicodeSyntax #-}
-{-# LANGUAGE ViewPatterns #-}
 
 module Data.Constraint.Rule.Plugin.Cache where
 
@@ -10,6 +9,7 @@ import Data.Constraint.Rule.Plugin.Definitions
 import Data.Constraint.Rule.Plugin.Prelude
 
 import Data.Constraint (Dict (..))
+import Data.Either (partitionEithers)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (findIndex)
 
@@ -46,13 +46,12 @@ isCached ∷ Cached ⇒ Type → Bool
 isCached t = any (eqType t) ?cached
 
 findCached ∷ (Cache, Definitions) ⇒ [Ct] → TcPluginM (Dict Cached, [Ct])
-findCached = fmap (\(tys, cts) → let ?cached = tys in (Dict, cts)) . go
+findCached cts = do
+  results ← traverse getCached cts
+  let (tys, cts') = partitionEithers results
+  let ?cached = tys
+  pure (Dict, cts')
  where
-  go [] = pure ([], [])
-  go ((ctPred → CachedTy [NumLitTy i]) : cts) = do
-    t ← indexType i
-    (ts, cts') ← go cts
-    pure (t : ts, cts')
-  go (ct : cts) = do
-    (ts, cts') ← go cts
-    pure (ts, ct : cts')
+  getCached ct = case ctPred ct of
+    CachedTy [NumLitTy i] → Left <$> indexType i
+    _ → pure (Right ct)
