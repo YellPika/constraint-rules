@@ -29,16 +29,19 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy as BL
 import Data.List (sort)
+import Data.Maybe (isNothing)
+import GHC.Conc (getNumCapabilities)
 
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive, removeFile)
-import System.Environment (lookupEnv)
+import System.Environment (lookupEnv, setEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((<.>), (</>))
 import System.IO (Handle, hClose, openTempFile)
 import System.Process (StdStream (CreatePipe), createProcess, proc, std_err, std_out, waitForProcess)
-import Test.Tasty (TestTree, testGroup)
+import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.Golden (goldenVsString)
 import Test.Tasty.HUnit (assertFailure, testCase)
+import Test.Tasty.Runners (NumThreads (..))
 
 -- | How a fixture is exercised.
 data Mode
@@ -65,7 +68,19 @@ goldenTests = do
   accept ← (== Just "1") <$> lookupEnv "ACCEPT_GOLDENS"
   fixtures ← discoverFixtures accept
   root ← uniqueBuildRoot
-  pure (testGroup "golden" (fmap (goldenFixture accept root) fixtures))
+  prepareGhc root
+  capabilities ← getNumCapabilities
+  let threads = max 1 (min maxTestThreads capabilities)
+  pure
+    ( localOption
+        (NumThreads threads)
+        (testGroup "golden" (fmap (goldenFixture accept root) fixtures))
+    )
+
+-- | Upper bound on concurrently running fixtures, since each one compiles with
+-- GHC and the compiler is memory-hungry.
+maxTestThreads ∷ Int
+maxTestThreads = 4
 
 -- | One fixture as a test: compare its output with its golden file, or rewrite
 -- the golden file when accepting.
@@ -257,16 +272,46 @@ readHandle h = try (B.hGetContents h)
 joinReader ∷ Either SomeException a → IO a
 joinReader = either throwIO pure
 
+-- | Make plain @ghc@ find @constraint-rules@.
+--
+-- If the test was started outside a package environment, ask @cabal exec@ for
+-- its temporary environment file once, save a copy, and point every GHC
+-- invocation at that copy. Doing this once rather than running @cabal exec@ for
+-- every fixture avoids concurrent Cabal processes racing with one another.
+prepareGhc ∷ FilePath → IO ()
+prepareGhc root = do
+  override ← lookupEnv "CONSTRAINT_RULES_GHC"
+  packagePath ← lookupEnv "GHC_PACKAGE_PATH"
+  ghcEnv ← lookupEnv "GHC_ENVIRONMENT"
+  let inEnv =
+        maybe False (not . null) packagePath
+          || maybe False (not . null) ghcEnv
+  when (isNothing override && not inEnv) $ do
+    let saved = root </> "ghc.environment"
+    (code, out, err) ←
+      runProcess
+        "cabal"
+        ["exec", "--", "sh", "-c", "cp \"$GHC_ENVIRONMENT\" \"$1\"", "sh", saved]
+    case code of
+      ExitSuccess → setEnv "GHC_ENVIRONMENT" saved
+      ExitFailure n →
+        ioError
+          ( userError
+              ( "Golden.hs: could not copy the cabal package environment (exit "
+                  ++ show n
+                  ++ "):\n"
+                  ++ BC.unpack (out <> err)
+              )
+          )
+
 -- | The compiler driver to invoke, as a program and its leading arguments.
 --
--- @cabal test@ runs the test suite inside a package environment, so a plain
--- @ghc@ on the path finds @constraint-rules@; outside of one, go through
--- @cabal exec@. Override with @CONSTRAINT_RULES_GHC@.
+-- @prepareGhc@ points plain @ghc@ at the package environment. Override with
+-- @CONSTRAINT_RULES_GHC@.
 ghcDriver ∷ IO [String]
 ghcDriver = do
   override ← lookupEnv "CONSTRAINT_RULES_GHC"
-  insideEnv ← maybe False (not . null) <$> lookupEnv "GHC_PACKAGE_PATH"
-  pure (maybe (words (if insideEnv then "ghc" else "cabal exec -- ghc")) words override)
+  pure (maybe ["ghc"] words override)
 
 -- | A labeled section of a golden file.
 section ∷ String → ByteString → ByteString
@@ -308,15 +353,15 @@ substitute from to body = case B.elemIndices (B.head from) body of
           else before <> B.take 1 rest <> substitute from to (B.drop 1 rest)
 
 -- | A fresh directory for this run's build output, so that concurrent test
--- runs on one machine do not delete each other's directories. The name is
--- allocated with 'openTempFile' and then released as a file, to be used as a
--- directory.
+-- runs on one machine do not delete each other's directories. The path is
+-- allocated with 'openTempFile' and then replaced by a directory.
 uniqueBuildRoot ∷ IO FilePath
 uniqueBuildRoot = do
   tmp ← getTemporaryDirectory
   (path, handle) ← openTempFile tmp "constraint-rules-golden"
   hClose handle
   removeFile path
+  createDirectoryIfMissing True path
   pure path
 
 -- | Read the fixture groups under @test\/golden@ and validate that every
