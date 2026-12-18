@@ -12,7 +12,6 @@ module Data.Constraint.Rule.Plugin.Definitions (
   pattern UseTy,
   pattern IgnoreTy,
   pattern RuleUsageTy,
-  pattern RuleArgTy,
   pattern RuleArgListTy,
   pattern RuleNameTy,
   pattern RuleSpecTy,
@@ -24,7 +23,6 @@ module Data.Constraint.Rule.Plugin.Definitions (
   pattern HEqTy,
   pattern NumLitTy,
   pattern StrLitTy,
-  pattern ListTy,
 ) where
 
 import Data.Constraint.Rule
