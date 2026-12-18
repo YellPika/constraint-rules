@@ -16,6 +16,7 @@ import Data.Bifunctor (first, second)
 import Data.Constraint (Dict (..))
 import Data.Foldable (traverse_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.Maybe (mapMaybe)
 import Data.Proxy (Proxy (..))
 import GHC.TypeLits (KnownSymbol, symbolVal)
 
@@ -61,12 +62,11 @@ reportMessages = do
 type TraceKeys = (?traceKeys ∷ [(FastString, SrcSpan)])
 
 findTraceKeys ∷ Definitions ⇒ [Ct] → Dict TraceKeys
-findTraceKeys cts = let ?traceKeys = go cts in Dict
+findTraceKeys cts = let ?traceKeys = mapMaybe toKey cts in Dict
  where
-  go [] = []
-  go (ct : cts') = case ctPred ct of
-    TraceTy [StrLitTy key] → (key, ctSpan ct) : go cts'
-    _ → go cts'
+  toKey ct = case ctPred ct of
+    TraceTy [StrLitTy key] → Just (key, ctSpan ct)
+    _ → Nothing
 
 trace ∷ ∀ key. (KnownSymbol key, Messages, TraceKey key, TraceKeys) ⇒ SDoc → TcPluginM ()
 trace doc = case lookup traceKey ?traceKeys of

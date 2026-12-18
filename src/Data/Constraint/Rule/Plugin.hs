@@ -98,13 +98,14 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   (evs, σ) ← runStateT (matchAny ruleCts (givenGoals givens)) ruleArgs
   args ← maybeToList (typeArgs σ ruleVars)
   let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
-  guard (not (isCached (dictGoal ruleExpr)))
+      goal = dictGoal ruleExpr
+  guard (not (isCached goal))
   pure do
     trace @"Deriv" $
       hang (text "Applying Deriv") 4 (ppr rule)
         $$ text "with"
           <+> ppr σ
-    cachedExpr ← cached (dictGoal ruleExpr)
+    cachedExpr ← cached goal
     openEv ← caseDictExpr ruleExpr Var
     cachedEv ← caseDictExpr cachedExpr Var
     emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
@@ -117,7 +118,8 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
   (evs, σ') ← runStateT (matchAny ruleCts (givenGoals givens)) σ
   args ← maybeToList (typeArgs σ' ruleVars)
   let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
-  guard (not (isCached (dictGoal ruleExpr)))
+      goal = dictGoal ruleExpr
+  guard (not (isCached goal))
   let source = ctPred ct
       lhs' = substTyAddInScope σ' lhs
       rhs' = substTyAddInScope σ' rhs
@@ -127,7 +129,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
       hang (text "Applying Simpl") 4 (ppr rule)
         $$ text "with"
           <+> ppr σ'
-    cachedExpr ← cached (dictGoal ruleExpr)
+    cachedExpr ← cached goal
     cachedEv ← caseDictExpr cachedExpr Var
     case (noWanteds, getClassPredTys_maybe (ctPred ct)) of
       (True, Just _) → do
@@ -147,7 +149,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
             -- Every occurrence of @lhs'@ inside @source@ is thereby rewritten
             -- along the rule’s own proof, rather than along an unchecked
             -- fabricated coercion.
-            Just (selExpr, coTy) ← pure (ruleWitness (dictGoal ruleExpr) lhs' rhs')
+            Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
             coName ← newName (mkVarOcc "ruleCo")
             let coVar = mkCoVar coName coTy
                 castExpr =

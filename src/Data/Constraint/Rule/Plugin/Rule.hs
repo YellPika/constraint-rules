@@ -53,7 +53,9 @@ ruleName ∷ Rule → Name
 ruleName = varName . ruleDef
 
 ruleUsage ∷ Rule → RuleUsage
-ruleUsage = ruleGoalKind . ruleGoal
+ruleUsage Rule{ruleGoal = IntroGoal _} = Intro
+ruleUsage Rule{ruleGoal = DerivGoal _} = Deriv
+ruleUsage Rule{ruleGoal = SimplGoal _ _} = Simpl
 
 data RuleGoal
   = IntroGoal Type
@@ -64,11 +66,6 @@ instance Outputable RuleGoal where
   ppr (IntroGoal goal) = ppr goal <+> "(Intro)"
   ppr (DerivGoal goal) = ppr goal <+> "(Deriv)"
   ppr (SimplGoal lhs rhs) = ppr lhs <+> "~" <+> ppr rhs <+> "(Simpl)"
-
-ruleGoalKind ∷ RuleGoal → RuleUsage
-ruleGoalKind (IntroGoal _) = Intro
-ruleGoalKind (DerivGoal _) = Deriv
-ruleGoalKind (SimplGoal _ _) = Simpl
 
 findRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
 findRules givens = do
@@ -120,8 +117,12 @@ findDefaultRules = do
   (gblEnv, _) ← getEnvs
 
   let elts = filter (not . isLocalGRE) (occEnvElts (tcg_rdr_env gblEnv))
-      named = [(elt, grePrintableName elt) | elt ← elts]
-      annotd = [(elt, name, kind) | (elt, name) ← named, kind ← getAnns name]
+      annotd =
+        [ (elt, name, kind)
+        | elt ← elts
+        , let name = grePrintableName elt
+        , kind ← getAnns name
+        ]
   trace @"Annotations" (ppr annotd)
 
   locd ← traverse (\(elt, name, kind) → (,,,) elt name kind <$> getCtLocM (OccurrenceOf name) Nothing) annotd
