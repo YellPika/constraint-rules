@@ -341,13 +341,9 @@ cabalNoise = BC.pack <$> ["Configuration is affected by", "Loaded package enviro
 
 -- | Replace every occurrence of @from@ with @to@. @from@ must not be empty.
 substitute ∷ ByteString → ByteString → ByteString → ByteString
-substitute from to body = case B.elemIndices (B.head from) body of
-  [] → body
-  (i : _) →
-    let (before, rest) = B.splitAt i body
-     in if from `B.isPrefixOf` rest
-          then before <> to <> substitute from to (B.drop (B.length from) rest)
-          else before <> B.take 1 rest <> substitute from to (B.drop 1 rest)
+substitute from to body = case BC.breakSubstring from body of
+  (_, rest) | B.null rest → body
+  (before, rest) → before <> to <> substitute from to (B.drop (B.length from) rest)
 
 -- | A fresh directory for this run's build output, so that concurrent test
 -- runs on one machine do not delete each other's directories. The path is

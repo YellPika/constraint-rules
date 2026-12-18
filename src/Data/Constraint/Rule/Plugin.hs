@@ -86,13 +86,9 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template, ..} = do
     pure (pluginOk [(EvExpr castExpr, ct)] (map mkNonCanonical evs))
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   guard (null wanteds)
-  (evs, σ) ← runStateT (matchAny ruleCts (map (\ct → (equivClass (ctPred ct), ctEvidence ct)) givens)) ruleArgs
+  (evs, σ) ← runStateT (matchAny ruleCts (premises givens)) ruleArgs
   args ← maybeToList (typeArgs σ ruleVars)
-  let (goal, ruleExpr) =
-        mkRuleExpr
-          ruleDef
-          args
-          (map (\(ev, coe) → mkCast (ctEvExpr ev) (mkSubCo coe)) evs)
+  let (goal, ruleExpr) = mkRuleExpr ruleDef args (map castEvidence evs)
   guard (not (isCached goal))
   pure do
     trace @"Deriv" $
@@ -109,13 +105,9 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
 
   child ← children (ctPred ct)
   σ ← execStateT (match lhs (equivClass child)) ruleArgs
-  (evs, σ') ← runStateT (matchAny ruleCts (map (\c → (equivClass (ctPred c), ctEvidence c)) givens)) σ
+  (evs, σ') ← runStateT (matchAny ruleCts (premises givens)) σ
   args ← maybeToList (typeArgs σ' ruleVars)
-  let (goal, ruleExpr) =
-        mkRuleExpr
-          ruleDef
-          args
-          (map (\(ev, coe) → mkCast (ctEvExpr ev) (mkSubCo coe)) evs)
+  let (goal, ruleExpr) = mkRuleExpr ruleDef args (map castEvidence evs)
   guard (not (isCached goal))
   let source = ctPred ct
       lhs' = substTyAddInScope σ' lhs
@@ -161,6 +153,15 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
       _ → do
         openEv ← openDictExpr ruleExpr
         emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
+
+-- | The givens as goals to match a rule's premises against, each paired with
+-- the evidence it carries.
+premises ∷ Equalities ⇒ [Ct] → [(EquivClass, CtEvidence)]
+premises = map (\ct → (equivClass (ctPred ct), ctEvidence ct))
+
+-- | Cast evidence along the coercion its constraint was reached by.
+castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
+castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 
 mkRuleExpr ∷ Definitions ⇒ Var → [Type] → [EvExpr] → (Type, CoreExpr)
 mkRuleExpr ruleDef args evs = (goal, ruleExpr)
