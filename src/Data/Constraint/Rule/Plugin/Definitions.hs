@@ -18,7 +18,6 @@ module Data.Constraint.Rule.Plugin.Definitions (
   pattern RuleSpecTy,
   pattern CachedTy,
   pattern CachedExpr,
-  pattern OpenDictExpr,
   pattern TraceTy,
   pattern EqPrimTy,
   pattern EqTy,
@@ -48,7 +47,6 @@ makeDefinitions
   , 'RuleSpec
   , ''Cached
   , 'cached
-  , 'unsafeOpenDict
   , ''Trace
   ]
 
@@ -63,7 +61,6 @@ makePattern "RuleNameTy" 'promotedRuleNameTyCon
 makePattern "RuleSpecTy" 'promotedRuleSpecTyCon
 makePattern "CachedTy" 'cachedClass
 makePattern "CachedExpr" 'cachedVar
-makePattern "OpenDictExpr" 'unsafeOpenDictVar
 makePattern "TraceTy" 'traceClass
 
 makePattern "EqPrimTy" 'eqPrimTyCon

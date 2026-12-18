@@ -80,15 +80,15 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template, ..} = do
         $$ text "with"
           <+> ppr σ'
 
-    let (_, _, openExpr) = mkRuleExpr ruleDef args (map ctEvExpr evs)
-    openEv ← openDictExpr openExpr
+    let (_, ruleExpr) = mkRuleExpr ruleDef args (map ctEvExpr evs)
+    openEv ← openDictExpr ruleExpr
     let castExpr = mkCast openEv (mkSubCo (mkSymCo coe))
     pure (pluginOk [(EvExpr castExpr, ct)] (map mkNonCanonical evs))
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   guard (null wanteds)
   (evs, σ) ← runStateT (matchAny ruleCts (map (\ct → (equivClass (ctPred ct), ctEvidence ct)) givens)) ruleArgs
   args ← maybeToList (typeArgs σ ruleVars)
-  let (goal, _, openExpr) =
+  let (goal, ruleExpr) =
         mkRuleExpr
           ruleDef
           args
@@ -100,7 +100,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
         $$ text "with"
           <+> ppr σ
     cachedExpr ← cached goal
-    openEv ← openDictExpr openExpr
+    openEv ← openDictExpr ruleExpr
     cachedEv ← openDictExpr cachedExpr
     emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = do
@@ -111,7 +111,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
   σ ← execStateT (match lhs (equivClass child)) ruleArgs
   (evs, σ') ← runStateT (matchAny ruleCts (map (\c → (equivClass (ctPred c), ctEvidence c)) givens)) σ
   args ← maybeToList (typeArgs σ' ruleVars)
-  let (goal, ruleExpr, openExpr) =
+  let (goal, ruleExpr) =
         mkRuleExpr
           ruleDef
           args
@@ -132,7 +132,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
       (True, Just _) → do
         if eqType source target
           then do
-            openEv ← openDictExpr openExpr
+            openEv ← openDictExpr ruleExpr
             emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
           else do
             -- Unpack the rule’s evidence and cast the original given’s evidence
@@ -159,12 +159,11 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
             cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
             pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
       _ → do
-        openEv ← openDictExpr openExpr
+        openEv ← openDictExpr ruleExpr
         emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
 
-mkRuleExpr ∷ Definitions ⇒ Var → [Type] → [EvExpr] → (Type, CoreExpr, CoreExpr)
-mkRuleExpr ruleDef args evs =
-  (goal, ruleExpr, OpenDictExpr [Type goal, Type goal, ruleExpr])
+mkRuleExpr ∷ Definitions ⇒ Var → [Type] → [EvExpr] → (Type, CoreExpr)
+mkRuleExpr ruleDef args evs = (goal, ruleExpr)
  where
   ruleExpr =
     Var ruleDef
