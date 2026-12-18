@@ -21,8 +21,6 @@ module Data.Constraint.Rule.Plugin.Prelude (
   tcSplitForAllTys,
   srcSpanOf,
   ctSpan,
-  toRealSrcLoc,
-  toSrcSpan,
 ) where
 
 import GHC.Plugins as GHC (
@@ -39,8 +37,6 @@ import GHC.Plugins as GHC (
   OccName,
   Outputable (..),
   Plugin (..),
-  RealSrcLoc,
-  RealSrcSpan,
   Role (..),
   SDoc,
   SrcLoc (..),
@@ -280,16 +276,9 @@ splitFunTy_maybe t = (\(_, _, arg, res) → (arg, res)) <$> GHC.Internal.splitFu
 tcSplitForAllTys ∷ Type → ([Var], Type)
 tcSplitForAllTys = GHC.Internal.tcSplitForAllTyVars
 
-toRealSrcLoc ∷ SrcLoc → Maybe RealSrcLoc
-toRealSrcLoc (RealSrcLoc x _) = Just x
-toRealSrcLoc _ = Nothing
-
-toSrcSpan ∷ RealSrcSpan → SrcSpan
-toSrcSpan x = RealSrcSpan x GHC.Strict.Nothing
-
 -- | The source span of a constraint location.
 srcSpanOf ∷ CtLoc → SrcSpan
-srcSpanOf = toSrcSpan . ctLocSpan
+srcSpanOf loc = RealSrcSpan (ctLocSpan loc) GHC.Strict.Nothing
 
 -- | The source span a constraint was made at.
 ctSpan ∷ Ct → SrcSpan

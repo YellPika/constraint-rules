@@ -132,12 +132,8 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
     cachedExpr ← cached goal
     cachedEv ← caseDictExpr cachedExpr Var
     case (noWanteds, getClassPredTys_maybe source) of
-      (True, Just _) → do
-        if eqType source target
-          then do
-            openEv ← caseDictExpr ruleExpr Var
-            emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
-          else do
+      (True, Just _)
+        | not (eqType source target) → do
             -- Unpack the rule’s evidence and cast the original given’s evidence
             -- by its equality witness, lifted through the structure of the
             -- constraint. In Core:
@@ -236,17 +232,17 @@ liftType co lhs rhs ty
 -- exactly the variable bound at @i@.
 dependents ∷ [TyVar] → Int → [Int]
 dependents tvs i =
-  [ j
-  | (j, tvj) ← zip [0 ..] tvs
-  , j /= i
-  , eqType (varType tvj) (mkTyVarTy (tvs !! i))
-  ]
+  let ty = mkTyVarTy (tvs !! i)
+   in [ j
+      | (j, tvj) ← zip [0 ..] tvs
+      , j /= i
+      , eqType (varType tvj) ty
+      ]
 
 -- | Fix kind arguments within a tycon’s binders while leaving any extra
 -- arguments (from an over-applied type family, say) untouched.
 fixKindArgs ∷ [TyVar] → [Type] → [Type]
-fixKindArgs tvs tys =
-  zipWith (replaceKindArg tvs tys) [0 ..] (take (length tvs) tys) ++ drop (length tvs) tys
+fixKindArgs tvs tys = fixKind tvs tys (replaceKindArg tvs tys)
 
 -- | A kind argument must follow the kind of the arguments it describes. When
 -- one of those arguments is rewritten to a different kind, replace the kind
@@ -258,8 +254,14 @@ replaceKindArg tvs tys i arg = case dependents tvs i of
 
 -- | Coercion counterpart of 'fixKindArgs'.
 fixKindCos ∷ [TyVar] → [Coercion] → [Coercion]
-fixKindCos tvs coes =
-  zipWith (fixKindCo tvs coes) [0 ..] (take (length tvs) coes) ++ drop (length tvs) coes
+fixKindCos tvs coes = fixKind tvs coes (fixKindCo tvs coes)
+
+-- | Apply @f@ to the arguments covered by a tycon’s binders, leaving any extra
+-- arguments untouched.
+fixKind ∷ [TyVar] → [a] → (Int → a → a) → [a]
+fixKind tvs xs f = zipWith f [0 ..] prefix ++ rest
+ where
+  (prefix, rest) = splitAt (length tvs) xs
 
 fixKindCo ∷ [TyVar] → [Coercion] → Int → Coercion → Coercion
 fixKindCo tvs coes i coe = case dependents tvs i of
@@ -281,14 +283,13 @@ instantiate σ = go σ []
         go (extendTvSubstAndInScope σ' x t) (t : acc) xs
 
 children ∷ Type → [Type]
-children t = t : go t
- where
-  go ∷ Type → [Type]
-  go (splitAppTy_maybe → Just (t₁, t₂)) = children t₁ ++ children t₂
-  go (splitTyConApp_maybe → Just (_, ts)) = concatMap children ts
-  go (splitFunTy_maybe → Just (t₁, t₂)) = children t₁ ++ children t₂
-  go (splitCastTy_maybe → Just (t₁, _)) = children t₁
-  go _ = []
+children t =
+  t : case t of
+    (splitAppTy_maybe → Just (t₁, t₂)) → children t₁ ++ children t₂
+    (splitTyConApp_maybe → Just (_, ts)) → concatMap children ts
+    (splitFunTy_maybe → Just (t₁, t₂)) → children t₁ ++ children t₂
+    (splitCastTy_maybe → Just (t₁, _)) → children t₁
+    _ → []
 
 emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → [Ct] → TcPluginM TcPluginSolveResult
 emitGivens evBinds loc givens [] = do

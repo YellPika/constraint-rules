@@ -41,7 +41,7 @@ reportMessages = do
   flags ← getDynFlags
   let undup = foldr insert []
 
-      atStart (srcSpanStart → toRealSrcLoc → Just loc) =
+      atStart (srcSpanStart → RealSrcLoc loc _) =
         srcLocLine loc == 1 && srcLocCol loc == 1
       atStart _ = False
 
