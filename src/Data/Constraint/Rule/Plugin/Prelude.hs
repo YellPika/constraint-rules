@@ -20,19 +20,40 @@ import GHC.Data.Maybe as GHC
 import GHC.Data.Pair as GHC
 import qualified GHC.Data.Strict as GHC.Strict
 import GHC.Iface.Load as GHC
-import GHC.Plugins as GHC
-  hiding (DefaultingPlugin, Failed, Messages, Rule, RuleName, Succeeded, TcPlugin, empty, getNamePprCtx, getSrcSpanM, msg)
+import GHC.Plugins as GHC hiding (
+  DefaultingPlugin,
+  Failed,
+  Messages,
+  Rule,
+  RuleName,
+  Succeeded,
+  TcPlugin,
+  empty,
+  getNamePprCtx,
+  getSrcSpanM,
+  msg,
+ )
 import GHC.Rename.Env as GHC
 import GHC.Rename.Utils as GHC
 import GHC.Tc.Errors.Types as GHC
-import GHC.Tc.Types.Evidence as GHC
-import GHC.Tc.Types.Origin as GHC (CtOrigin (..))
 import GHC.Tc.Plugin as GHC
 import GHC.Tc.Types.Constraint as GHC
-import GHC.Tc.Utils.Env as GHC
-  hiding (tcLookup, tcLookupDataCon, tcLookupGlobal, tcLookupId, tcLookupClass, tcLookupTyCon)
-import GHC.Tc.Utils.Monad as GHC
-  hiding (DefaultingPlugin, getEnvs, getTopEnv, newUnique)
+import GHC.Tc.Types.Evidence as GHC
+import GHC.Tc.Types.Origin as GHC (CtOrigin (..))
+import GHC.Tc.Utils.Env as GHC hiding (
+  tcLookup,
+  tcLookupClass,
+  tcLookupDataCon,
+  tcLookupGlobal,
+  tcLookupId,
+  tcLookupTyCon,
+ )
+import GHC.Tc.Utils.Monad as GHC hiding (
+  DefaultingPlugin,
+  getEnvs,
+  getTopEnv,
+  newUnique,
+ )
 import GHC.Tc.Utils.TcType as GHC
 import GHC.Types.Error as GHC hiding (Messages)
 
