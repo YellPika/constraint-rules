@@ -20,7 +20,6 @@ import Data.Constraint.Rule.Plugin.Rule
 import Control.Monad (guard)
 import Control.Monad.Trans.State (execStateT, runStateT)
 import Data.Constraint (Dict (..))
-import Data.Maybe (maybeToList)
 
 plugin ∷ Plugin
 plugin =
@@ -45,8 +44,8 @@ solve (Dict, Dict, Dict) evBinds givens wanteds = do
       $$ hang (text "Wanteds:") 4 (ppr wanteds)
 
   Dict ← pure (findEqualities givens)
-  let pprCo x = ppr x <+> text "∷" <+> ppr (coercionKind x)
-  trace @"Equalities" (ppr (map pprCo ?equalities))
+  let pprEquality x = ppr x <+> text "∷" <+> ppr (coercionKind x)
+  trace @"Equalities" (ppr (map pprEquality ?equalities))
 
   (Dict, givens') ← findCached givens
   trace @"Cached" (ppr ?cached)
@@ -65,7 +64,7 @@ applyRules evBinds givens wanteds = go
       trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
       go rules
     apply : _ → do
-      addUsedGREs (maybeToList (ruleElt rule))
+      unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList (ruleElt rule)))
       apply
 
 -- | The givens as goals to match rule premises against, each paired with the
@@ -83,7 +82,7 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template, ..} = do
   (coe, σ) ← runStateT (match template (equivClass (ctPred ct))) ruleArgs
   pure do
     (σ', args) ← instantiate σ ruleVars
-    evs ← traverse (newWanted (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
+    evs ← traverse (wantedAt (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
     trace @"Intro" $
       hang (text "Applying Intro") 4 (ppr rule)
         $$ text "with"
@@ -146,7 +145,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = d
             -- along the rule’s own proof, rather than along an unchecked
             -- fabricated coercion.
             Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
-            coName ← newName (mkVarOcc "ruleCo")
+            coName ← unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
             let coVar = mkCoVar coName coTy
                 castExpr =
                   mkCast
@@ -179,11 +178,11 @@ caseDictExpr dictExpr body = do
   let dictTy = exprType dictExpr
       (dictTyCon, [goal]) = splitTyConApp dictTy
       [dictDataCon] = tyConDataCons dictTyCon
-  evidence ← (`mkLocalId` goal) <$> newName (mkVarOcc "dict")
+  evidence ← (`localId` goal) <$> unsafeTcPluginTcM (newName (mkVarOcc "dict"))
   pure
     ( mkSingleAltCase
         dictExpr
-        (mkWildValBinder dictTy)
+        (valBinder dictTy)
         (DataAlt dictDataCon)
         [evidence]
         (body evidence)
@@ -287,7 +286,7 @@ children t =
   t : case t of
     (splitAppTy_maybe → Just (t₁, t₂)) → children t₁ ++ children t₂
     (splitTyConApp_maybe → Just (_, ts)) → concatMap children ts
-    (splitFunTy_maybe → Just (t₁, t₂)) → children t₁ ++ children t₂
+    (splitFunTy_maybe → Just (_, _, t₁, t₂)) → children t₁ ++ children t₂
     (splitCastTy_maybe → Just (t₁, _)) → children t₁
     _ → []
 
@@ -311,14 +310,14 @@ emitGivens _ loc givens wanteds = do
           , \e xs x →
               mkSingleAltCase
                 e
-                (mkWildValBinder (exprType e))
+                (valBinder (exprType e))
                 (DataAlt (classDataCon cls))
                 xs
                 (Var x)
           )
 
   ev ← newWanted loc (mkInvisFunTys (map exprType givens) output)
-  vars ← traverse (\t → (`mkLocalId` t) <$> newName (mkVarOcc "x")) outputs
+  vars ← traverse (\t → (`localId` t) <$> unsafeTcPluginTcM (newName (mkVarOcc "x"))) outputs
   let app = mkApps (ctEvExpr ev) givens
       evs = zipWith (\ct x → unmap (ctPred ct) (sel app vars x)) wanteds vars
   trace @"EmitGivens" $

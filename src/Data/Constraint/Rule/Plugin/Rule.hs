@@ -117,14 +117,14 @@ findDefaultRules = do
       annotd =
         [ (elt, name, kind)
         | elt ← elts
-        , let name = grePrintableName elt
+        , let name = gre_name elt
         , kind ← getAnns name
         ]
   trace @"Annotations" (ppr annotd)
 
   mapMaybeM
     ( \(elt, name, kind) → do
-        loc ← getCtLocM (OccurrenceOf name) Nothing
+        loc ← unsafeTcPluginTcM (getCtLocM (OccurrenceOf name) Nothing)
         makeRule (Just elt) loc kind name
     )
     annotd
@@ -145,7 +145,7 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
 ruleSpan ∷ Maybe GlobalRdrElt → CtLoc → Name → TcPluginM SrcSpan
 ruleSpan (Just _) _ name
   | isGoodSrcSpan spn = pure spn
-  | otherwise = getSrcSpanM
+  | otherwise = unsafeTcPluginTcM getSrcSpanM
  where
   spn = nameSrcSpan name
 ruleSpan Nothing loc _ = pure (srcSpanOf loc)
@@ -160,7 +160,7 @@ addRuleDiagnostic ruleElt spn doc = case ruleElt of
   Nothing → addErrorMessageAt spn doc
 
 parseRuleType ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → Type → MaybeT TcPluginM ([Var], [Type], Type)
-parseRuleType _ _ _ (tcSplitForAllTys → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
+parseRuleType _ _ _ (tcSplitForAllTyVars → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
 parseRuleType ruleElt spn name t = do
   lift . addRuleDiagnostic ruleElt spn $
     hang "Malformatted Use constraint:" 4 (ppr name <+> "∷" <+> ppr t)

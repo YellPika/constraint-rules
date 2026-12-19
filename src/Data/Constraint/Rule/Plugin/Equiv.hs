@@ -25,7 +25,6 @@ import Data.Bifunctor (first)
 import Data.Constraint (Dict (..))
 import Data.Foldable (asum, toList)
 import Data.List.NonEmpty (NonEmpty (..), head)
-import Data.Maybe (isJust)
 import Prelude hiding (head)
 
 type Equalities = (?equalities ∷ [Coercion])

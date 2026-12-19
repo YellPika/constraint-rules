@@ -10,7 +10,7 @@ import Data.Constraint.Rule.Plugin.Prelude
 
 import Data.Constraint (Dict (..))
 import Data.Either (partitionEithers)
-import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List (findIndex)
 
 type Cache = (?cache ∷ IORef [Type])

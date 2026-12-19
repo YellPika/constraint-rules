@@ -15,8 +15,7 @@ import Data.Constraint.Rule.Trace
 import Data.Bifunctor (first, second)
 import Data.Constraint (Dict (..))
 import Data.Foldable (traverse_)
-import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
-import Data.Maybe (mapMaybe)
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Proxy (Proxy (..))
 import GHC.TypeLits (KnownSymbol, symbolVal)
 
@@ -38,7 +37,7 @@ addWarningMessageAt spn doc =
 
 reportMessages ∷ Messages ⇒ TcPluginM ()
 reportMessages = do
-  flags ← getDynFlags
+  flags ← unsafeTcPluginTcM getDynFlags
   let undup = foldr insert []
 
       atStart (srcSpanStart → RealSrcLoc loc _) =
@@ -56,8 +55,8 @@ reportMessages = do
         | otherwise = (spn', doc') : insert msg msgs
 
   (errs, warns) ← tcPluginIO (readIORef ?messages)
-  traverse_ (uncurry addErrAt) (undup errs)
-  traverse_ (uncurry (addWarnAt WarningWithoutFlag)) (undup warns)
+  traverse_ (uncurry pluginErrorAt) (undup errs)
+  traverse_ (uncurry (pluginWarnAt WarningWithoutFlag)) (undup warns)
 
 type TraceKeys = (?traceKeys ∷ [(FastString, SrcSpan)])
 
