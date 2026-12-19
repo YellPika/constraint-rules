@@ -21,11 +21,8 @@ import Data.Constraint.Rule.Plugin.Prelude
 
 import Control.Applicative (empty)
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.Either (partitionEithers)
 import Data.List (nub, sort, sortOn)
-import Data.Maybe (mapMaybe)
-import GHC.Core.TyCo.FVs (tyCoVarsOfTypesList)
 
 data Rule = Rule
   { ruleDef ∷ Var

@@ -69,10 +69,6 @@ makePattern "ConsTy" 'promotedConsDataCon
 
 pattern RuleUsageTy ∷ Definitions ⇒ RuleUsage → Type
 pattern RuleUsageTy x ← (isRuleUsageTy → Just x)
- where
-  RuleUsageTy Intro = IntroTy []
-  RuleUsageTy Deriv = DerivTy []
-  RuleUsageTy Simpl = SimplTy []
 
 isRuleUsageTy ∷ Definitions ⇒ Type → Maybe RuleUsage
 isRuleUsageTy (IntroTy []) = Just Intro

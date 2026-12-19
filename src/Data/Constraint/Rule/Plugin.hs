@@ -239,36 +239,27 @@ dependents tvs i =
       ]
 
 -- | Fix kind arguments within a tycon’s binders while leaving any extra
--- arguments (from an over-applied type family, say) untouched.
-fixKindArgs ∷ [TyVar] → [Type] → [Type]
-fixKindArgs tvs tys = fixKind tvs tys (replaceKindArg tvs tys)
+-- arguments (from an over-applied type family, say) untouched. A kind argument
+-- must follow the kind of the arguments it describes, so @kindOf@ recomputes
+-- it from the argument that depends on it; arguments with no dependent keep
+-- the value they were computed with.
+fixKinds ∷ [TyVar] → [a] → (a → a) → [a]
+fixKinds tvs xs kindOf = zipWith f [0 ..] prefix ++ rest
+ where
+  (prefix, rest) = splitAt (length tvs) xs
+  f i x = case dependents tvs i of
+    j : _ → kindOf (xs !! j)
+    [] → x
 
--- | A kind argument must follow the kind of the arguments it describes. When
--- one of those arguments is rewritten to a different kind, replace the kind
--- argument by the new kind; otherwise keep the argument as computed.
-replaceKindArg ∷ [TyVar] → [Type] → Int → Type → Type
-replaceKindArg tvs tys i arg = case dependents tvs i of
-  j : _ → typeKind (tys !! j)
-  [] → arg
+fixKindArgs ∷ [TyVar] → [Type] → [Type]
+fixKindArgs tvs tys = fixKinds tvs tys typeKind
 
 -- | Coercion counterpart of 'fixKindArgs'.
 fixKindCos ∷ [TyVar] → [Coercion] → [Coercion]
-fixKindCos tvs coes = fixKind tvs coes (fixKindCo tvs coes)
-
--- | Apply @f@ to the arguments covered by a tycon’s binders, leaving any extra
--- arguments untouched.
-fixKind ∷ [TyVar] → [a] → (Int → a → a) → [a]
-fixKind tvs xs f = zipWith f [0 ..] prefix ++ rest
- where
-  (prefix, rest) = splitAt (length tvs) xs
-
-fixKindCo ∷ [TyVar] → [Coercion] → Int → Coercion → Coercion
-fixKindCo tvs coes i coe = case dependents tvs i of
-  j : _ → mkKindCo (coes !! j)
-  [] → coe
+fixKindCos tvs coes = fixKinds tvs coes mkKindCo
 
 typeArgs ∷ TCvSubst → [Var] → Maybe [Type]
-typeArgs σ = traverse (lookupTyVar σ)
+typeArgs = traverse . lookupTyVar
 
 instantiate ∷ TCvSubst → [Var] → TcPluginM (TCvSubst, [Type])
 instantiate σ = go σ []
