@@ -10,26 +10,16 @@
 
 module Data.Constraint.Rule.Nat where
 
-import Data.Constraint (Dict (..), evidence)
-import Data.Constraint.Nat (Gcd, Lcm)
+import Data.Constraint
+import Data.Constraint.Nat
 import qualified Data.Constraint.Nat as Nat
-import Data.Constraint.Rule (RuleUsage (..))
-import Data.Constraint.Rule.Bool (KnownBool, KnownOrdering)
-import Data.Proxy (Proxy (..))
-import Data.Type.Bool (If)
-import Data.Type.Equality (type (==))
-import GHC.TypeNats (
-  CmpNat,
-  Div,
-  KnownNat,
-  Mod,
-  natVal,
-  type (*),
-  type (+),
-  type (-),
-  type (<=),
- )
-import Unsafe.Coerce (unsafeCoerce)
+import Data.Constraint.Rule
+import Data.Constraint.Rule.Bool
+import Data.Proxy
+import Data.Type.Bool
+import Data.Type.Equality
+import GHC.TypeNats
+import Unsafe.Coerce
 
 {-# ANN plusNat Intro #-}
 plusNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m + n))

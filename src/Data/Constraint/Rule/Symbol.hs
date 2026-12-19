@@ -8,17 +8,12 @@
 
 module Data.Constraint.Rule.Symbol where
 
-import Data.Constraint (Dict (..), HasDict (..))
-import Data.Constraint.Nat (Min)
-import Data.Constraint.Rule (RuleUsage (..))
-import Data.Constraint.Symbol (Drop, Length, Take, type (++))
+import Data.Constraint
+import Data.Constraint.Nat
+import Data.Constraint.Rule
+import Data.Constraint.Symbol
 import qualified Data.Constraint.Symbol as Symbol
-import GHC.TypeLits (
-  KnownNat,
-  KnownSymbol,
-  type (+),
-  type (<=),
- )
+import GHC.TypeLits
 
 {-# ANN appendSymbol Intro #-}
 appendSymbol ∷ ∀ m n. (KnownSymbol m, KnownSymbol n) ⇒ Dict (KnownSymbol (m ++ n))

@@ -30,8 +30,8 @@ import Data.Constraint.Rule.Plugin.Prelude
 import Data.Constraint.Rule.Plugin.Runtime
 import Data.Constraint.Rule.Trace
 
-import Data.Constraint (Dict (..))
-import GHC.Definitions.TH (makeDefinitions, makePattern)
+import Data.Constraint
+import GHC.Definitions.TH
 
 makeDefinitions
   [ ''Dict

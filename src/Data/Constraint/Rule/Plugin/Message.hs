@@ -12,12 +12,12 @@ import Data.Constraint.Rule.Plugin.Definitions
 import Data.Constraint.Rule.Plugin.Prelude
 import Data.Constraint.Rule.Trace
 
-import Data.Bifunctor (first, second)
-import Data.Constraint (Dict (..))
-import Data.Foldable (traverse_)
-import Data.IORef (modifyIORef', newIORef, readIORef)
-import Data.Proxy (Proxy (..))
-import GHC.TypeLits (KnownSymbol, symbolVal)
+import Data.Bifunctor
+import Data.Constraint
+import Data.Foldable
+import Data.IORef
+import Data.Proxy
+import GHC.TypeLits
 
 type Messages = ?messages ∷ IORef ([(SrcSpan, SDoc)], [(SrcSpan, SDoc)])
 

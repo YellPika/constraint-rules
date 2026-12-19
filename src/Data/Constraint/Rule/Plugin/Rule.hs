@@ -19,10 +19,10 @@ import Data.Constraint.Rule.Plugin.Equiv
 import Data.Constraint.Rule.Plugin.Message
 import Data.Constraint.Rule.Plugin.Prelude
 
-import Control.Applicative (empty)
-import Control.Monad.Trans.Class (lift)
-import Data.Either (partitionEithers)
-import Data.List (nub, sort, sortOn)
+import Control.Applicative
+import Control.Monad.Trans.Class
+import Data.Either
+import Data.List
 
 data Rule = Rule
   { ruleDef ∷ Var

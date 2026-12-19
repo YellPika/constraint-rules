@@ -5,9 +5,9 @@
 
 module Data.Constraint.Rule.Plugin.Runtime (Cached, cached) where
 
-import Data.Constraint (Dict (..))
-import GHC.TypeNats (Nat)
-import Unsafe.Coerce (unsafeCoerce)
+import Data.Constraint
+import GHC.TypeNats
+import Unsafe.Coerce
 
 class Cached (s ∷ Nat)
 

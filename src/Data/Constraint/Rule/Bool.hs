@@ -11,12 +11,12 @@
 
 module Data.Constraint.Rule.Bool where
 
-import Data.Constraint (Dict (..), HasDict (..))
-import Data.Constraint.Rule (RuleUsage (..))
-import Data.Type.Bool (If, Not, type (&&), type (||))
-import Data.Type.Equality (TestEquality (..), (:~:) (..), type (==))
-import Data.Type.Ord (OrdCond)
-import Unsafe.Coerce (unsafeCoerce)
+import Data.Constraint
+import Data.Constraint.Rule
+import Data.Type.Bool
+import Data.Type.Equality
+import Data.Type.Ord
+import Unsafe.Coerce
 
 -- | A singleton for a promoted 'Bool'.
 data IsBool b where

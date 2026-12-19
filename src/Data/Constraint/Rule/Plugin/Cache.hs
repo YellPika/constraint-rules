@@ -8,10 +8,10 @@ module Data.Constraint.Rule.Plugin.Cache where
 import Data.Constraint.Rule.Plugin.Definitions
 import Data.Constraint.Rule.Plugin.Prelude
 
-import Data.Constraint (Dict (..))
-import Data.Either (partitionEithers)
-import Data.IORef (newIORef, readIORef, writeIORef)
-import Data.List (findIndex)
+import Data.Constraint
+import Data.Either
+import Data.IORef
+import Data.List
 
 type Cache = (?cache ∷ IORef [Type])
 

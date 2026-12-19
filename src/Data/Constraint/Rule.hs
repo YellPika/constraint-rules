@@ -35,9 +35,9 @@ module Data.Constraint.Rule (
 
 import Data.Constraint.Rule.Plugin.Prelude
 
-import Data.Class.Closed.TH (close)
-import Data.Data (Data, Proxy)
-import GHC.TypeLits (Symbol)
+import Data.Class.Closed.TH
+import Data.Data
+import GHC.TypeLits
 
 data RuleUsage = Intro | Deriv | Simpl
   deriving (Data, Eq, Ord, Show)

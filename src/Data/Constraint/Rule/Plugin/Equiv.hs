@@ -17,14 +17,13 @@ module Data.Constraint.Rule.Plugin.Equiv (
 
 import Data.Constraint.Rule.Plugin.Prelude
 
-import Control.Applicative (Alternative (..))
-import Control.Monad (guard)
-import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.State (StateT (..), get, put)
-import Data.Bifunctor (first)
-import Data.Constraint (Dict (..))
-import Data.Foldable (asum, toList)
-import Data.List.NonEmpty (NonEmpty (..), head)
+import Control.Applicative
+import Control.Monad
+import Control.Monad.Trans.Class
+import Control.Monad.Trans.State
+import Data.Bifunctor
+import Data.Constraint
+import Data.List.NonEmpty (NonEmpty (..), head, toList)
 import Prelude hiding (head)
 
 type Equalities = (?equalities ∷ [Coercion])

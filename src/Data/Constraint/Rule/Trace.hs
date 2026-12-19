@@ -14,9 +14,9 @@
 
 module Data.Constraint.Rule.Trace (TraceKey, Trace, withTrace) where
 
-import Data.Class.Closed.TH (close)
-import Data.Kind (Constraint)
-import GHC.TypeLits (ErrorMessage (..), Symbol, TypeError)
+import Data.Class.Closed.TH
+import Data.Kind
+import GHC.TypeLits
 
 type family TraceKey (key ∷ Symbol) ∷ Constraint where
   TraceKey "Constraints" = ()

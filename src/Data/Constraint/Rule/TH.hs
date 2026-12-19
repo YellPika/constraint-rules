@@ -10,20 +10,11 @@
 
 module Data.Constraint.Rule.TH (Rule (..), Spec (spec), ref) where
 
-import Data.Class.Closed.TH (close)
-import Data.Constraint.Rule (RuleArg (..), RuleName (..), RuleSpec (..))
-import Data.Proxy (Proxy (..))
-import Language.Haskell.TH.Lib (litT, strTyLit)
-import Language.Haskell.TH.Syntax (
-  Exp,
-  ModName (..),
-  Name (..),
-  NameFlavour (..),
-  NameSpace (..),
-  OccName (..),
-  Q,
-  Type,
- )
+import Data.Class.Closed.TH
+import Data.Constraint.Rule
+import Data.Proxy
+import Language.Haskell.TH.Lib
+import Language.Haskell.TH.Syntax
 
 close
   [d|

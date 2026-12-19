@@ -17,9 +17,9 @@ import Data.Constraint.Rule.Plugin.Message
 import Data.Constraint.Rule.Plugin.Prelude
 import Data.Constraint.Rule.Plugin.Rule
 
-import Control.Monad (guard)
-import Control.Monad.Trans.State (execStateT, runStateT)
-import Data.Constraint (Dict (..))
+import Control.Monad
+import Control.Monad.Trans.State
+import Data.Constraint
 
 plugin ∷ Plugin
 plugin =
@@ -178,14 +178,14 @@ caseDictExpr dictExpr body = do
   let dictTy = exprType dictExpr
       (dictTyCon, [goal]) = splitTyConApp dictTy
       [dictDataCon] = tyConDataCons dictTyCon
-  evidence ← (`localId` goal) <$> unsafeTcPluginTcM (newName (mkVarOcc "dict"))
+  dict ← (`localId` goal) <$> unsafeTcPluginTcM (newName (mkVarOcc "dict"))
   pure
     ( mkSingleAltCase
         dictExpr
         (valBinder dictTy)
         (DataAlt dictDataCon)
-        [evidence]
-        (body evidence)
+        [dict]
+        (body dict)
     )
 
 replaceType ∷ Type → Type → Type → Type
@@ -295,14 +295,14 @@ emitGivens _ loc givens wanteds = do
     case outputs of
       [t] → pure (t, \e _ _ → e)
       _ → do
-        cls ← tcLookupClass (cTupleTyConName (length wanteds))
+        tupleCls ← tcLookupClass (cTupleTyConName (length wanteds))
         pure
-          ( mkClassPred cls outputs
+          ( mkClassPred tupleCls outputs
           , \e xs x →
               mkSingleAltCase
                 e
                 (valBinder (exprType e))
-                (DataAlt (classDataCon cls))
+                (DataAlt (classDataCon tupleCls))
                 xs
                 (Var x)
           )
