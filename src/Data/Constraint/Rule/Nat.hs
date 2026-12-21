@@ -7,18 +7,30 @@
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UnicodeSyntax #-}
 {-# LANGUAGE NoStarIsType #-}
+{-# OPTIONS_GHC -Wmissing-export-lists -Werror #-}
 
-module Data.Constraint.Rule.Nat where
+module Data.Constraint.Rule.Nat (
+  plusNat,
+  minusNat,
+  timesNat,
+  divNat,
+  modNat,
+  lcmNat,
+  gcdNat,
+  ifNat,
+  cmpNat,
+  equalNat,
+) where
 
 import Data.Constraint
-import Data.Constraint.Nat
+import Data.Constraint.Nat hiding (divNat, gcdNat, lcmNat, minusNat, modNat, plusNat, timesNat)
 import qualified Data.Constraint.Nat as Nat
 import Data.Constraint.Rule
 import Data.Constraint.Rule.Bool
 import Data.Proxy
 import Data.Type.Bool
 import Data.Type.Equality
-import GHC.TypeNats
+import GHC.TypeNats hiding (cmpNat)
 import Unsafe.Coerce
 
 {-# ANN plusNat Intro #-}

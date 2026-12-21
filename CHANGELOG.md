@@ -7,6 +7,9 @@
 * Emit tracing output as warnings instead of errors.
 * Improve plugin diagnostics and reject rules with variables that cannot be inferred by matching.
 * Warn about and skip malformed default rules instead of failing modules that import them.
+* Stop exporting the `knownBool` and `knownOrdering` helpers
+  in "Data.Constraint.Rule.Nat": their index is chosen independently of the
+  value passed to them, so `knownBool @'True False` type-checks.
 * Fix malformed `Simpl` annotations on the `lengthTake` and `lengthDrop` rules
   in "Data.Constraint.Rule.Symbol": their goals are assertions, not equalities,
   so they are now annotated as `Intro` rules and no longer rejected with a
