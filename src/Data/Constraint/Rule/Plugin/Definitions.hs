@@ -4,6 +4,10 @@
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE UnicodeSyntax #-}
 {-# LANGUAGE ViewPatterns #-}
+-- The lookup below needs the internal runtime names, so silence the warning
+-- that "Data.Constraint.Rule.Plugin.Runtime" raises on import to keep every
+-- other module away from them.
+{-# OPTIONS_GHC -Wno-deprecations #-}
 
 module Data.Constraint.Rule.Plugin.Definitions (
   Definitions,

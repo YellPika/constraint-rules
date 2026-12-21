@@ -13,6 +13,8 @@
 * Fix the plugin aborting with an out-of-bounds index when a rule rewrote an
   under-applied type constructor, whose missing arguments left a kind argument
   without the dependent argument it is recomputed from.
+* Warn on importing "Data.Constraint.Rule.Plugin.Runtime", which is internal to
+  the plugin.
 * Fix malformed `Simpl` annotations on the `lengthTake` and `lengthDrop` rules
   in "Data.Constraint.Rule.Symbol": their goals are assertions, not equalities,
   so they are now annotated as `Intro` rules and no longer rejected with a
