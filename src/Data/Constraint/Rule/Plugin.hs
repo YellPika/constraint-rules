@@ -242,12 +242,15 @@ dependents tvs i =
 -- arguments (from an over-applied type family, say) untouched. A kind argument
 -- must follow the kind of the arguments it describes, so @kindOf@ recomputes
 -- it from the argument that depends on it; arguments with no dependent keep
--- the value they were computed with.
+-- the value they were computed with. Only arguments present in @xs@ count as
+-- dependents: a partially applied constructor omits its trailing arguments, and
+-- a kind argument whose dependent is absent cannot have changed.
 fixKinds ∷ [TyVar] → [a] → (a → a) → [a]
 fixKinds tvs xs kindOf = zipWith f [0 ..] prefix ++ rest
  where
   (prefix, rest) = splitAt (length tvs) xs
-  f i x = case dependents tvs i of
+  present = length xs
+  f i x = case filter (< present) (dependents tvs i) of
     j : _ → kindOf (xs !! j)
     [] → x
 

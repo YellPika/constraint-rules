@@ -10,6 +10,9 @@
 * Stop exporting the `knownBool` and `knownOrdering` helpers
   in "Data.Constraint.Rule.Nat": their index is chosen independently of the
   value passed to them, so `knownBool @'True False` type-checks.
+* Fix the plugin aborting with an out-of-bounds index when a rule rewrote an
+  under-applied type constructor, whose missing arguments left a kind argument
+  without the dependent argument it is recomputed from.
 * Fix malformed `Simpl` annotations on the `lengthTake` and `lengthDrop` rules
   in "Data.Constraint.Rule.Symbol": their goals are assertions, not equalities,
   so they are now annotated as `Intro` rules and no longer rejected with a

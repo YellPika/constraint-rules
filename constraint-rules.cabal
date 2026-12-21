@@ -159,6 +159,8 @@ extra-source-files:
   test/golden/Simpl/Nested2/Nested2.out
   test/golden/Simpl/OverApplied/OverApplied.hs
   test/golden/Simpl/OverApplied/OverApplied.out
+  test/golden/Simpl/UnderApplied/UnderApplied.hs
+  test/golden/Simpl/UnderApplied/UnderApplied.out
   test/golden/Simpl/Wanted1/Wanted1.hs
   test/golden/Simpl/Wanted1/Wanted1.out
   test/golden/Simpl/Wanted2/Wanted2.hs
