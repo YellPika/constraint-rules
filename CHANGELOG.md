@@ -15,8 +15,9 @@
   without the dependent argument it is recomputed from.
 * Warn on importing "Data.Constraint.Rule.Plugin.Runtime", which is internal to
   the plugin.
-* Build with `-Wmissing-export-lists -Werror`, and give the modules that lacked
-  one an explicit export list. Only `plugin` remains exported from
+* Build with `-Wmissing-export-lists`, and with `-Werror` on top when the
+  `dev-warnings` flag is enabled, and give the modules that lacked one an
+  explicit export list. Only `plugin` remains exported from
   "Data.Constraint.Rule.Plugin"; the rule modules keep the interface they had.
 * Fix malformed `Simpl` annotations on the `lengthTake` and `lengthDrop` rules
   in "Data.Constraint.Rule.Symbol": their goals are assertions, not equalities,

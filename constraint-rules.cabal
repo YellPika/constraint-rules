@@ -16,6 +16,16 @@ extra-source-files:
   test/golden/**/*.hs
   test/golden/**/*.out
 
+-- Warnings are errors for anyone hacking on the package, but the flag defaults
+-- off so that a future GHC adding a warning cannot break a user's build, and so
+-- that `cabal check`, which rejects an unconditional -Werror, stays quiet.
+-- A project file turns it on with `flags: +dev-warnings`; on the command line,
+-- `--flags +dev-warnings` does the same.
+flag dev-warnings
+  description: Treat compiler warnings as errors
+  manual: True
+  default: False
+
 -- What the library and the test suite agree on: the language, the warning
 -- flags, and the packages both components need.
 common defaults
@@ -23,12 +33,14 @@ common defaults
   ghc-options:
     -Wall
     -Wmissing-export-lists
-    -Werror
 
   build-depends:
     base >=4.20 && <4.21,
     constraints >=0.13 && <0.15,
     template-haskell >=2.22 && <2.23,
+
+  if flag(dev-warnings)
+    ghc-options: -Werror
 
 library
   import: defaults
