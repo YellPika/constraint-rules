@@ -1,0 +1,27 @@
+=== diagnostics ===
+test/golden/Simpl/Wanted1/Wanted1.hs:58:11: warning: [GHC-83865] [-Wdeferred-type-errors]
+    • Couldn't match type ‘Foo Int’ with ‘Int’
+      Expected: Maybe Int
+        Actual: Maybe (Foo Int)
+    • In the expression: Nothing @(Foo Int)
+      In an equation for ‘wanted₁’: wanted₁ = Nothing @(Foo Int)
+   |
+58 | wanted₁ = Nothing @(Foo Int)
+   |           ^^^^^^^^^^^^^^^^^^
+
+=== ghc exit === 0
+=== program ===
+fixture: test/golden/Simpl/Wanted1/Wanted1.hs:58:11: error: [GHC-83865]
+    • Couldn't match type ‘Foo Int’ with ‘Int’
+      Expected: Maybe Int
+        Actual: Maybe (Foo Int)
+    • In the expression: Nothing @(Foo Int)
+      In an equation for ‘wanted₁’: wanted₁ = Nothing @(Foo Int)
+(deferred type error)
+HasCallStack backtrace:
+  collectBacktraces, called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:169:13 in ghc-internal:GHC.Internal.Exception
+  toExceptionWithBacktrace, called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:89:42 in ghc-internal:GHC.Internal.Exception
+  throw, called at libraries/ghc-internal/src/GHC/Internal/Control/Exception/Base.hs:423:30 in ghc-internal:GHC.Internal.Control.Exception.Base
+
+
+=== program exit === 1

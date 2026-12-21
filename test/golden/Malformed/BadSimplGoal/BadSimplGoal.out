@@ -1,0 +1,9 @@
+=== diagnostics ===
+test/golden/Malformed/BadSimplGoal/BadSimplGoal.hs:21:48: error:
+    Rule ‘BadSimplGoal.badSimplGoal’ has invalid Simpl goal:
+        GHC.Classes.Eq a
+   |
+21 | useSimplGoal = withSimpl $(spec 'badSimplGoal) ()
+   |                                                ^^
+
+=== ghc exit === 1

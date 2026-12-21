@@ -1,0 +1,8 @@
+=== diagnostics ===
+test/golden/Malformed/UnknownIgnore/UnknownIgnore.hs:16:78: error:
+    Could not find a module named ‘NoSuchModule’
+   |
+16 | unknownIgnore = ignoreIntro (Proxy @('RuleName "NoSuchModule" "noSuchRule")) ()
+   |                                                                              ^^
+
+=== ghc exit === 1

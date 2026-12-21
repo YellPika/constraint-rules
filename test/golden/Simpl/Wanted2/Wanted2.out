@@ -1,0 +1,11 @@
+=== diagnostics ===
+=== ghc exit === 0
+=== program ===
+fixture: BadProof
+HasCallStack backtrace:
+  collectBacktraces, called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:169:13 in ghc-internal:GHC.Internal.Exception
+  toExceptionWithBacktrace, called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:89:42 in ghc-internal:GHC.Internal.Exception
+  throw, called at test/golden/Simpl/Wanted2/Wanted2.hs:37:12 in main:Wanted2
+
+
+=== program exit === 1

@@ -1,0 +1,14 @@
+=== diagnostics ===
+test/golden/Nat/MinusNoPremise/MinusNoPremise.hs:33:23: warning: [GHC-64725] [-Wdeferred-type-errors]
+    • Cannot satisfy: 3 <= x
+    • In the expression: natVal (Proxy @(x - 3))
+      In an equation for ‘natMinusNoPremise’:
+          natMinusNoPremise x = natVal (Proxy @(x - 3))
+   |
+33 | natMinusNoPremise x = natVal (Proxy @(x - 3))
+   |                       ^^^^^^
+
+=== ghc exit === 0
+=== program ===
+7
+=== program exit === 0

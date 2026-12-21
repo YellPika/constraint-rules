@@ -1,0 +1,9 @@
+=== diagnostics ===
+test/golden/Malformed/Uninferrable/Uninferrable.hs:21:51: error:
+    Rule ‘Uninferrable.uninferrable’ has type variables that cannot be inferred by matching the rule:
+        [b]
+   |
+21 | useUninferrable = withSimpl $(spec 'uninferrable) ()
+   |                                                   ^^
+
+=== ghc exit === 1
