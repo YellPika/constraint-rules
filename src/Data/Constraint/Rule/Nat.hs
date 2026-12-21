@@ -7,7 +7,6 @@
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UnicodeSyntax #-}
 {-# LANGUAGE NoStarIsType #-}
-{-# OPTIONS_GHC -Wmissing-export-lists -Werror #-}
 
 module Data.Constraint.Rule.Nat (
   plusNat,

@@ -6,12 +6,46 @@
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UnicodeSyntax #-}
 
-module Data.Constraint.Rule.Symbol where
+module Data.Constraint.Rule.Symbol (
+  appendSymbol,
+  takeSymbol,
+  dropSymbol,
+  takeAppendDrop,
+  lengthSymbol,
+  takeLength,
+  take0,
+  takeEmpty,
+  dropLength,
+  drop0,
+  dropEmpty,
+  lengthTake,
+  lengthDrop,
+  dropDrop,
+  takeTake,
+) where
 
 import Data.Constraint
 import Data.Constraint.Nat
 import Data.Constraint.Rule
-import Data.Constraint.Symbol
+-- The rules below are the plugin-facing wrappers of the same-named lemmas, so
+-- keep those lemmas reachable only through the qualified alias.
+import Data.Constraint.Symbol hiding (
+  appendSymbol,
+  drop0,
+  dropDrop,
+  dropEmpty,
+  dropLength,
+  dropSymbol,
+  lengthDrop,
+  lengthSymbol,
+  lengthTake,
+  take0,
+  takeAppendDrop,
+  takeEmpty,
+  takeLength,
+  takeSymbol,
+  takeTake,
+ )
 import qualified Data.Constraint.Symbol as Symbol
 import GHC.TypeLits
 

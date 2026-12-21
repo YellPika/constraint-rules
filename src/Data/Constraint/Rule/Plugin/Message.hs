@@ -6,7 +6,16 @@
 {-# LANGUAGE UnicodeSyntax #-}
 {-# LANGUAGE ViewPatterns #-}
 
-module Data.Constraint.Rule.Plugin.Message where
+module Data.Constraint.Rule.Plugin.Message (
+  Messages,
+  newMessages,
+  addErrorMessageAt,
+  addWarningMessageAt,
+  reportMessages,
+  TraceKeys,
+  findTraceKeys,
+  trace,
+) where
 
 import Data.Constraint.Rule.Plugin.Definitions
 import Data.Constraint.Rule.Plugin.Prelude

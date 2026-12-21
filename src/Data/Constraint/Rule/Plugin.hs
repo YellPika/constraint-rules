@@ -8,7 +8,7 @@
 {-# LANGUAGE ViewPatterns #-}
 {-# OPTIONS_GHC -Wno-incomplete-uni-patterns #-}
 
-module Data.Constraint.Rule.Plugin where
+module Data.Constraint.Rule.Plugin (plugin) where
 
 import Data.Constraint.Rule.Plugin.Cache
 import Data.Constraint.Rule.Plugin.Definitions

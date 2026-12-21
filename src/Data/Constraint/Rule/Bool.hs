@@ -9,7 +9,19 @@
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UnicodeSyntax #-}
 
-module Data.Constraint.Rule.Bool where
+module Data.Constraint.Rule.Bool (
+  IsBool (IsTrue, IsFalse),
+  KnownBool (isBool),
+  IsOrdering (IsLT, IsEQ, IsGT),
+  KnownOrdering (isOrdering),
+  ordCond,
+  ifConstraint,
+  ifBool,
+  andBool,
+  orBool,
+  notBool,
+  equalBool,
+) where
 
 import Data.Constraint
 import Data.Constraint.Rule

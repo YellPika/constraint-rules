@@ -3,7 +3,16 @@
 {-# LANGUAGE ImplicitParams #-}
 {-# LANGUAGE UnicodeSyntax #-}
 
-module Data.Constraint.Rule.Plugin.Cache where
+module Data.Constraint.Rule.Plugin.Cache (
+  Cache,
+  newCache,
+  typeIndex,
+  indexType,
+  cached,
+  Cached,
+  isCached,
+  findCached,
+) where
 
 import Data.Constraint.Rule.Plugin.Definitions
 import Data.Constraint.Rule.Plugin.Prelude
