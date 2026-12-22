@@ -1,0 +1,29 @@
+{
+  "name": "constraint-rules",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-22.04",
+  "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/devcontainers-extra/features/haskell:2": {
+      "ghcVersion": "9.10.3",
+      "cabalVersion": "latest",
+      "installStack": false,
+      "installHLS": false,
+      "downgradeGhcToSupportHls": false,
+      "globalPackages": "cabal-gild"
+    }
+  },
+  "remoteUser": "vscode",
+  "remoteEnv": {
+    "SSH_AUTH_SOCK": "/ssh-agent"
+  },
+  "mounts": [
+    "source=${env:SSH_AUTH_SOCK},target=/ssh-agent,type=bind",
+    "source=${localEnv:CABAL_STORE_VOLUME:cabal-store},target=/home/vscode/.local/state/cabal,type=volume",
+    "source=${localEnv:GH_CONFIG_VOLUME:gh-config},target=/home/vscode/.config/gh,type=volume"
+  ],
+  "runArgs": [
+    "--memory=2g"
+  ],
+  "postCreateCommand": "mkdir -p \"$HOME/.config/gh\" && sudo chown -R vscode:vscode \"$HOME/.config/gh\" && export PATH=\"$HOME/.local/bin:$PATH\" && ghcup config add-release-channel 3rdparty && ghcup install hlint && ghcup install fourmolu"
+}

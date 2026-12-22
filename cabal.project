@@ -1,0 +1,15 @@
+packages: .
+tests: True
+
+package constraint-rules
+  flags: +dev-warnings
+
+source-repository-package
+  type: git
+  location: https://github.com/YellPika/closed-classes
+  tag: 33618fbc11ef69fe0da50a2c798760c61b826055
+
+source-repository-package
+  type: git
+  location: https://github.com/YellPika/ghc-definitions-th
+  tag: 42b6df17314b06c28bb641c92c81f987e718cf29
