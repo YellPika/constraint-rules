@@ -77,7 +77,7 @@ castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
 castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 
 applyRule ∷ (Cached, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → Rule → [TcPluginM TcPluginSolveResult]
-applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template, ..} = do
+applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
   ct ← wanteds
   (coe, σ) ← runStateT (match template (equivClass (ctPred ct))) ruleArgs
   pure do
@@ -90,7 +90,13 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template, ..} = do
 
     let ruleExpr = mkRuleExpr ruleDef args (map ctEvExpr evs)
     openEv ← caseDictExpr ruleExpr Var
-    let castExpr = mkCast openEv (mkSubCo (mkSymCo coe))
+    -- The rule's evidence proves the goal as written, while the match
+    -- connects its canonical form to the wanted; chain the goal's reduction
+    -- in front of the match's coercion to get from written to wanted.
+    let castCo = case goalCo of
+          Nothing → mkSymCo coe
+          Just co → mkTransCo (substCo σ' co) (mkSymCo coe)
+    let castExpr = mkCast openEv (mkSubCo castCo)
     pure (pluginOk [(EvExpr castExpr, ct)] (map mkNonCanonical evs))
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   guard (null wanteds)

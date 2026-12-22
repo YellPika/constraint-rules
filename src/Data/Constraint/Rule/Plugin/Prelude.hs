@@ -14,7 +14,9 @@ module Data.Constraint.Rule.Plugin.Prelude (
 
 import GHC.Builtin.Types.Prim as GHC
 import GHC.Core.Class as GHC
+import GHC.Core.FamInstEnv as GHC (normaliseType)
 import GHC.Core.Predicate as GHC
+import GHC.Core.Reduction as GHC (Reduction (reductionCoercion, reductionReducedType))
 import GHC.Core.TyCo.Compare as GHC
 import GHC.Data.Maybe as GHC
 import GHC.Data.Pair as GHC
@@ -36,6 +38,7 @@ import GHC.Plugins as GHC hiding (
 import GHC.Rename.Env as GHC
 import GHC.Rename.Utils as GHC
 import GHC.Tc.Errors.Types as GHC
+import GHC.Tc.Instance.Family as GHC (tcGetFamInstEnvs)
 import GHC.Tc.Plugin as GHC
 import GHC.Tc.Types.Constraint as GHC
 import GHC.Tc.Types.Evidence as GHC
