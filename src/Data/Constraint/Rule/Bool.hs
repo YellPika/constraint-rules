@@ -28,7 +28,6 @@ import Data.Constraint.Rule
 import Data.Type.Bool
 import Data.Type.Equality
 import Data.Type.Ord
-import Unsafe.Coerce
 
 -- | A singleton for a promoted 'Bool'.
 data IsBool b where
@@ -98,9 +97,15 @@ ifConstraint =
     IsTrue → Dict
     IsFalse → Dict
 
+-- | @KnownBool@ for @If b m n@. Needs @KnownBool b@ to say which branch the
+-- equality holds for, and is proved by that case analysis rather than coerced.
+-- The rule that discharges the rewritten goal, @ifConstraint@, is exported from
+-- this very module, so no re-export is needed to make @ifBool@ usable.
 {-# ANN ifBool Simpl #-}
-ifBool ∷ Dict (KnownBool (If b m n) ~ If b (KnownBool m) (KnownBool n))
-ifBool = unsafeCoerce (Dict ∷ Dict (a ~ a))
+ifBool ∷ ∀ b m n. KnownBool b ⇒ Dict (KnownBool (If b m n) ~ If b (KnownBool m) (KnownBool n))
+ifBool = case isBool @b of
+  IsTrue → Dict
+  IsFalse → Dict
 
 {-# ANN andBool Intro #-}
 andBool ∷ ∀ b c. (KnownBool b, KnownBool c) ⇒ Dict (KnownBool (b && c))

@@ -32,6 +32,12 @@
   GHC reports the unsolved goal at the expression that needs it instead of the
   plugin reporting a stuck quantified constraint against the first line of the
   module.
+* Prove the `ifBool` rule in "Data.Constraint.Rule.Bool" the same way, leaving
+  no `unsafeCoerce` in any exported rule. No existing golden moved: every site
+  that could benefit from the rewrite already carried `KnownBool b`, since the
+  rule that finishes it, `ifConstraint`, demands that too. Where the singleton
+  is absent the rewrite no longer fires, and the new `Bool/IfBoolUnknownCondition`
+  fixture records GHC's report in place of the plugin's.
 * Re-export `ifConstraint` and `KnownBool` from "Data.Constraint.Rule.Nat", so
   that importing that module is enough for `ifNat` to work: default rules are
   collected by name scope, and `ifNat`'s rewrite ends in a shape only
