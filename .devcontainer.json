@@ -19,10 +19,11 @@
   },
   "mounts": [
     "source=${env:SSH_AUTH_SOCK},target=/ssh-agent,type=bind",
-    "source=${localEnv:CABAL_STORE_VOLUME:cabal-store},target=/home/vscode/.local/state/cabal,type=volume"
+    "source=${localEnv:CABAL_STORE_VOLUME:cabal-store},target=/home/vscode/.local/state/cabal,type=volume",
+    "source=${localEnv:GH_CONFIG_VOLUME:gh-config},target=/home/vscode/.config/gh,type=volume"
   ],
   "runArgs": [
     "--memory=2g"
   ],
-  "postCreateCommand": "export PATH=\"$HOME/.local/bin:$PATH\" && ghcup config add-release-channel 3rdparty && ghcup install hlint && ghcup install fourmolu"
+  "postCreateCommand": "mkdir -p \"$HOME/.config/gh\" && sudo chown -R vscode:vscode \"$HOME/.config/gh\" && export PATH=\"$HOME/.local/bin:$PATH\" && ghcup config add-release-channel 3rdparty && ghcup install hlint && ghcup install fourmolu"
 }
