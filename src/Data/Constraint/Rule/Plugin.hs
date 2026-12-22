@@ -92,11 +92,10 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
     openEv ← caseDictExpr ruleExpr Var
     -- The rule's evidence proves the goal as written, while the match
     -- connects its canonical form to the wanted; chain the goal's reduction
-    -- in front of the match's coercion to get from written to wanted.
-    let castCo = case goalCo of
-          Nothing → mkSymCo coe
-          Just co → mkTransCo (substCo σ' co) (mkSymCo coe)
-    let castExpr = mkCast openEv (mkSubCo castCo)
+    -- in front of the match's coercion to get from written to wanted. The
+    -- reduction is reflexive unless the goal mentions a reducible type
+    -- family, and 'mkTransCo' then drops it, leaving the old cast.
+    let castExpr = mkCast openEv (mkSubCo (mkTransCo (substCo σ' goalCo) (mkSymCo coe)))
     pure (pluginOk [(EvExpr castExpr, ct)] (map mkNonCanonical evs))
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   guard (null wanteds)

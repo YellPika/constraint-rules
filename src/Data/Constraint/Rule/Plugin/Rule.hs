@@ -58,9 +58,9 @@ data RuleGoal
     -- type family instances, mirroring what canonicalisation does to a wanted
     -- so that goals written with reducible type families, such as the @Symbol@
     -- rules' @(<=)@ that canonicalizes to @Assert (OrdCond (CmpNat …) …)@,
-    -- can be matched against the canonical form of the wanted. It is 'Nothing'
+    -- can be matched against the canonical form of the wanted. It is reflexive
     -- when the goal is already in that form.
-    IntroGoal Type (Maybe Coercion)
+    IntroGoal Type Coercion
   | DerivGoal Type
   | SimplGoal Type Type
 
@@ -171,28 +171,18 @@ parseRuleType ruleElt spn name t = do
     hang "Malformatted Use constraint:" 4 (ppr name <+> "∷" <+> ppr t)
   empty
 
--- | Canonicalizes a rule goal by reducing its type family instances, in
--- the same way canonicalization reduces a wanted constraint, and returns
--- the reduced goal together with the nominal coercion from the goal as
--- written to it. The coercion is 'Nothing' when nothing reduces, which is
--- the case for the vast majority of rules and keeps the rule's evidence
--- on today's shorter cast.
---
--- The reduction is unguarded against a type family whose instances diverge:
--- a rule goal that triggers one hangs compilation while the rule is in
--- scope. Such a rule can never match anything today either, so this trades
--- an inert rule for a loud hang on goals no better rule could apply.
-normaliseGoal ∷ Type → TcPluginM (Type, Maybe Coercion)
-normaliseGoal goal = do
-  env ← unsafeTcPluginTcM tcGetFamInstEnvs
-  let redn = normaliseType env Nominal goal
-      goal' = reductionReducedType redn
-  if eqType goal goal'
-    then pure (goal, Nothing)
-    else pure (goal', Just (reductionCoercion redn))
-
 parseRuleGoal ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → RuleUsage → Type → MaybeT TcPluginM RuleGoal
-parseRuleGoal _ _ _ Intro ct = lift (uncurry IntroGoal <$> normaliseGoal ct)
+-- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
+-- that a goal written with a reducible type family can match an already
+-- reduced wanted, and keeps the nominal reduction coercion to cast the rule's
+-- evidence along. That coercion is reflexive when nothing reduces, and
+-- 'mkTransCo' then drops it from the cast. The reduction is unguarded against
+-- diverging type family instances: such a rule already matches nothing, so
+-- this trades an inert rule for a loud hang.
+parseRuleGoal _ _ _ Intro ct = do
+  env ← lift (unsafeTcPluginTcM tcGetFamInstEnvs)
+  let Reduction co ct' = normaliseType env Nominal ct
+  pure (IntroGoal ct' co)
 parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
 parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
