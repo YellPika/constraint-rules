@@ -66,10 +66,8 @@ lcmNat = evidence (Nat.lcmNat @m @n)
 gcdNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Gcd m n))
 gcdNat = evidence (Nat.gcdNat @m @n)
 
--- | @KnownNat@ for @If b m n@. The rewrite is discharged by @ifConstraint@,
--- which is why this module re-exports it, and it needs @KnownBool b@ to be
--- available, since only that says which branch the equality holds for. Proved
--- by that case analysis rather than coerced.
+-- | @KnownNat@ for @If b m n@. Demands @KnownBool b@, because with no
+-- singleton for the condition neither branch can be picked out.
 {-# ANN ifNat Simpl #-}
 ifNat ∷ ∀ b m n. KnownBool b ⇒ Dict (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n))
 ifNat = case isBool @b of

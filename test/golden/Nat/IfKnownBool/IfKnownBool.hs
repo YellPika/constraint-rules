@@ -19,12 +19,12 @@ import Data.Proxy (Proxy (..))
 import Data.Type.Bool (If)
 import GHC.TypeNats (KnownNat, natVal)
 
--- | A wanted @KnownNat (If b m n)@ with a variable condition is solvable: the
--- @ifNat@ rewrite turns it into @If b (KnownNat m) (KnownNat n)@, and the
--- @ifConstraint@ rule that "Data.Constraint.Rule.Bool" exports discharges that
--- from @KnownBool b@ and the two branch dictionaries. Importing @Bool@ is
--- therefore part of using @ifNat@; @Nat/IfNatOnly@ is the same definition
--- without that import.
+-- | A wanted @KnownNat (If b m n)@ with a variable condition: @ifNat@ rewrites
+-- it into @If b (KnownNat m) (KnownNat n)@, and @ifConstraint@ discharges that
+-- from @KnownBool b@ and the two branch dictionaries. This fixture imports both
+-- modules, which is how the rule was reached before "Data.Constraint.Rule.Nat"
+-- re-exported it, and pins that importing both still works now that the same
+-- rule is in scope from each; @Nat/IfNatOnly@ covers the re-export alone.
 natIf ∷ ∀ b m n → (KnownBool b, KnownNat m, KnownNat n) ⇒ Dict (KnownNat (If b m n))
 natIf b m n = Dict
 

@@ -19,10 +19,10 @@ import Data.Type.Bool (If)
 import GHC.TypeNats (KnownNat, natVal)
 
 -- | The same definition as @Nat/IfKnownBool@, with @Data.Constraint.Rule.Bool@
--- left out, which is what makes it fail: default rules are collected by name
--- scope, so importing only "Data.Constraint.Rule.Nat" brings in @ifNat@ without
--- the @ifConstraint@ rule its rewrite relies on, and not even @KnownBool@ can
--- be named. Importing @Nat@ has to be enough on its own.
+-- left out, which used not to compile: default rules are collected by name
+-- scope, so importing only "Data.Constraint.Rule.Nat" brought @ifNat@ in without
+-- the @ifConstraint@ its rewrite relies on, and not even @KnownBool@ could be
+-- named. The regression test for importing @Nat@ alone.
 natIf ∷ ∀ b m n → (KnownBool b, KnownNat m, KnownNat n) ⇒ Dict (KnownNat (If b m n))
 natIf b m n = Dict
 

@@ -97,10 +97,8 @@ ifConstraint =
     IsTrue → Dict
     IsFalse → Dict
 
--- | @KnownBool@ for @If b m n@. Needs @KnownBool b@ to say which branch the
--- equality holds for, and is proved by that case analysis rather than coerced.
--- The rule that discharges the rewritten goal, @ifConstraint@, is exported from
--- this very module, so no re-export is needed to make @ifBool@ usable.
+-- | @KnownBool@ for @If b m n@. Demands @KnownBool b@, because with no
+-- singleton for the condition neither branch can be picked out.
 {-# ANN ifBool Simpl #-}
 ifBool ∷ ∀ b m n. KnownBool b ⇒ Dict (KnownBool (If b m n) ~ If b (KnownBool m) (KnownBool n))
 ifBool = case isBool @b of
