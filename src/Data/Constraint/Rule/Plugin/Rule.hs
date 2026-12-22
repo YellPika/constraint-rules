@@ -47,17 +47,25 @@ instance Outputable Rule where
       <+> ppr ruleGoal
 
 ruleUsage ∷ Rule → RuleUsage
-ruleUsage Rule{ruleGoal = IntroGoal _} = Intro
+ruleUsage Rule{ruleGoal = IntroGoal _ _} = Intro
 ruleUsage Rule{ruleGoal = DerivGoal _} = Deriv
 ruleUsage Rule{ruleGoal = SimplGoal _ _} = Simpl
 
 data RuleGoal
-  = IntroGoal Type
+  = -- | The goal a wanted is matched against, paired with a nominal coercion
+    -- from the goal as written in the rule's type to the goal to match. The
+    -- second is the canonical reduction of the first: applying the visible
+    -- type family instances, mirroring what canonicalisation does to a wanted
+    -- so that goals written with reducible type families, such as the @Symbol@
+    -- rules' @(<=)@ that canonicalizes to @Assert (OrdCond (CmpNat …) …)@,
+    -- can be matched against the canonical form of the wanted. It is reflexive
+    -- when the goal is already in that form.
+    IntroGoal Type Coercion
   | DerivGoal Type
   | SimplGoal Type Type
 
 instance Outputable RuleGoal where
-  ppr (IntroGoal goal) = ppr goal <+> "(Intro)"
+  ppr (IntroGoal goal _) = ppr goal <+> "(Intro)"
   ppr (DerivGoal goal) = ppr goal <+> "(Deriv)"
   ppr (SimplGoal lhs rhs) = ppr lhs <+> "~" <+> ppr rhs <+> "(Simpl)"
 
@@ -164,7 +172,17 @@ parseRuleType ruleElt spn name t = do
   empty
 
 parseRuleGoal ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → RuleUsage → Type → MaybeT TcPluginM RuleGoal
-parseRuleGoal _ _ _ Intro ct = pure (IntroGoal ct)
+-- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
+-- that a goal written with a reducible type family can match an already
+-- reduced wanted, and keeps the nominal reduction coercion to cast the rule's
+-- evidence along. That coercion is reflexive when nothing reduces, and
+-- 'mkTransCo' then drops it from the cast. The reduction is unguarded against
+-- diverging type family instances: such a rule already matches nothing, so
+-- this trades an inert rule for a loud hang.
+parseRuleGoal _ _ _ Intro ct = do
+  env ← lift (unsafeTcPluginTcM tcGetFamInstEnvs)
+  let Reduction co ct' = normaliseType env Nominal ct
+  pure (IntroGoal ct' co)
 parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
 parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
@@ -181,7 +199,7 @@ checkRuleVars ruleElt spn name _ vars cts goal = do
   let matched = case goal of
         DerivGoal _ → cts
         SimplGoal lhs _ → lhs : cts
-        IntroGoal _ → []
+        IntroGoal _ _ → []
       -- Include variable kinds so kind-only variables are also considered covered.
       covered = tyCoVarsOfTypesList (matched ++ map varType vars)
       missing = filter (`notElem` covered) vars
