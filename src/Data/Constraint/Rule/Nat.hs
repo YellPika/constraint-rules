@@ -17,6 +17,12 @@ module Data.Constraint.Rule.Nat (
   lcmNat,
   gcdNat,
   ifNat,
+  -- | Re-exported because @ifNat@'s rewrite lands in a shape that only this
+  -- rule can discharge, and default rules are collected by name scope, so
+  -- importing "Data.Constraint.Rule.Nat" has to bring it in for @ifNat@ to be
+  -- of any use. See @Nat/IfNatOnly@.
+  ifConstraint,
+  KnownBool,
   cmpNat,
   equalNat,
 ) where
@@ -60,9 +66,13 @@ lcmNat = evidence (Nat.lcmNat @m @n)
 gcdNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Gcd m n))
 gcdNat = evidence (Nat.gcdNat @m @n)
 
+-- | @KnownNat@ for @If b m n@. Demands @KnownBool b@, because with no
+-- singleton for the condition neither branch can be picked out.
 {-# ANN ifNat Simpl #-}
-ifNat ∷ Dict (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n))
-ifNat = unsafeCoerce (Dict ∷ Dict (a ~ a))
+ifNat ∷ ∀ b m n. KnownBool b ⇒ Dict (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n))
+ifNat = case isBool @b of
+  IsTrue → Dict
+  IsFalse → Dict
 
 -- | @KnownOrdering@ for @CmpNat@.
 {-# ANN cmpNat Intro #-}

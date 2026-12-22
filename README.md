@@ -188,6 +188,8 @@ Rule patterns are not run through that same canonicalisation; they are matched a
 
 As a rule of thumb, write each pattern in the normal form that GHC's solver will have produced for the intended constraint, rather than in terms of a synonym or a reducible family abbreviation. This is what the shipped rules do.
 
+**Do default rules ever depend on other default rules?** Yes, and since the dependency is one of name scope, the rule depended on has to be importable from the same place for the first one to be usable. `ifNat` in `Data.Constraint.Rule.Nat` rewrites `KnownNat (If b m n)` into `If b (KnownNat m) (KnownNat n)`, which is a type-level `If` over constraints that only `ifConstraint` in `Data.Constraint.Rule.Bool` discharges. A module that imports `Nat` but not `Bool` would therefore get a rewrite that leads nowhere, so `Nat` re-exports `ifConstraint` along with the `KnownBool` class the premise names. The `Nat/IfNatOnly` fixture fails if that ever stops holding.
+
 **Is termination guaranteed?** Not at all! If you have a rule that continuously generates larger and larger constraints, e.g.
 
 ```

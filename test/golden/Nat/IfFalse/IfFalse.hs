@@ -26,11 +26,11 @@ import Data.Type.Equality (type (==))
 import GHC.TypeNats (CmpNat, Div, KnownNat, Mod, natVal, type (*), type (+), type (-), type (<=), type (<=?))
 import Numeric.Natural (Natural)
 
--- | The default @ifNat@ rewrites @KnownNat (If b m n)@ into
--- @If b (KnownNat m) (KnownNat n)@. For a variable @b@ that constraint is not
--- solved from the two @KnownNat@ dictionaries: GHC reports that @KnownBool b@
--- could not be deduced, so the definition is a deferred type error and the
--- value below throws.
+-- | @ifNat@ rewrites @KnownNat (If b m n)@ only where @KnownBool b@ says which
+-- branch the equality holds for. Without that singleton the rewrite does not
+-- apply, so GHC reports @KnownNat (If b m n)@ unsolved at the @Dict@ that needs
+-- it. The definition is therefore a deferred type error, and the value below
+-- throws.
 natIf ∷ ∀ b m n → (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (If b m n))
 natIf b m n = Dict
 
