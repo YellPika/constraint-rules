@@ -23,6 +23,20 @@
   in "Data.Constraint.Rule.Symbol": their goals are assertions, not equalities,
   so they are now annotated as `Intro` rules and no longer rejected with a
   warning.
+* Prove the `ifNat` rule in "Data.Constraint.Rule.Nat" by case analysis on
+  `KnownBool b` instead of `unsafeCoerce`, so its type is
+  `KnownBool b ⇒ Dict (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n))`.
+  The rewrite only ever carried a goal as far as `ifConstraint` could take it,
+  and that rule needs `KnownBool b` as well, so stating the premise costs no
+  caller anything. Where the premise is absent the rewrite no longer fires, and
+  GHC reports the unsolved goal at the expression that needs it instead of the
+  plugin reporting a stuck quantified constraint against the first line of the
+  module.
+* Re-export `ifConstraint` and `KnownBool` from "Data.Constraint.Rule.Nat", so
+  that importing that module is enough for `ifNat` to work: default rules are
+  collected by name scope, and `ifNat`'s rewrite ends in a shape only
+  `ifConstraint` discharges. The `Nat/IfKnownBool` and `Nat/IfNatOnly` fixtures
+  cover both sides of that.
 * Test the `appendSymbol`, `takeSymbol`, `dropSymbol`, `drop0`, `lengthSymbol`,
   and `takeAppendDrop` rules in "Data.Constraint.Rule.Symbol", including
   `NoIntro` and `NoSimpl` suppression of them.

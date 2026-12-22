@@ -1,54 +1,32 @@
 === diagnostics ===
-test/golden/Nat/IfTrue/IfTrue.hs:1:1: warning: [GHC-39999] [-Wdeferred-type-errors]
-    Could not deduce ‘KnownBool b’
-      arising from the head of a quantified constraint
-      arising from a use of ‘ifNat’
-    from the context: (KnownNat m, KnownNat n)
-      bound by the type signature for:
-                 natIf :: forall (b :: Bool) (m :: GHC.Internal.TypeNats.Nat)
-                                 (n :: GHC.Internal.TypeNats.Nat) ->
-                          (KnownNat m, KnownNat n) => Dict (KnownNat (If b m n))
-      at test/golden/Nat/IfTrue/IfTrue.hs:35:1-18
-    or from: (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n),
-              Data.Constraint.Rule.Plugin.Runtime.Cached 0)
-      bound by a quantified context
-      at test/golden/Nat/IfTrue/IfTrue.hs:1:1
-    Possible fix:
-      add (KnownBool b) to the context of
-        the type signature for:
-          natIf :: forall (b :: Bool) (m :: GHC.Internal.TypeNats.Nat)
-                          (n :: GHC.Internal.TypeNats.Nat) ->
-                   (KnownNat m, KnownNat n) => Dict (KnownNat (If b m n))
-      or If the constraint looks soluble from a superclass of the instance context,
-         read 'Undecidable instances and loopy superclasses' in the user manual
-  |
-1 | {-# LANGUAGE AllowAmbiguousTypes #-}
-  | ^
+test/golden/Nat/IfTrue/IfTrue.hs:35:15: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • Could not deduce ‘KnownNat (If b m n)’
+        arising from a use of ‘Dict’
+      from the context: (KnownNat m, KnownNat n)
+        bound by the type signature for:
+                   natIf :: forall (b :: Bool) (m :: GHC.Internal.TypeNats.Nat)
+                                   (n :: GHC.Internal.TypeNats.Nat) ->
+                            (KnownNat m, KnownNat n) => Dict (KnownNat (If b m n))
+        at test/golden/Nat/IfTrue/IfTrue.hs:35:1-18
+    • In the expression: Dict
+      In an equation for ‘natIf’: natIf b m n = Dict
+   |
+35 | natIf b m n = Dict
+   |               ^^^^
 
 === ghc exit === 0
 === program ===
-fixture: test/golden/Nat/IfTrue/IfTrue.hs:1:1: error: [GHC-39999]
-    Could not deduce ‘KnownBool b’
-      arising from the head of a quantified constraint
-      arising from a use of ‘ifNat’
-    from the context: (KnownNat m, KnownNat n)
-      bound by the type signature for:
-                 natIf :: forall (b :: Bool) (m :: GHC.Internal.TypeNats.Nat)
-                                 (n :: GHC.Internal.TypeNats.Nat) ->
-                          (KnownNat m, KnownNat n) => Dict (KnownNat (If b m n))
-      at test/golden/Nat/IfTrue/IfTrue.hs:35:1-18
-    or from: (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n),
-              Data.Constraint.Rule.Plugin.Runtime.Cached 0)
-      bound by a quantified context
-      at test/golden/Nat/IfTrue/IfTrue.hs:1:1
-    Possible fix:
-      add (KnownBool b) to the context of
-        the type signature for:
-          natIf :: forall (b :: Bool) (m :: GHC.Internal.TypeNats.Nat)
-                          (n :: GHC.Internal.TypeNats.Nat) ->
-                   (KnownNat m, KnownNat n) => Dict (KnownNat (If b m n))
-      or If the constraint looks soluble from a superclass of the instance context,
-         read 'Undecidable instances and loopy superclasses' in the user manual
+fixture: test/golden/Nat/IfTrue/IfTrue.hs:35:15: error: [GHC-39999]
+    • Could not deduce ‘KnownNat (If b m n)’
+        arising from a use of ‘Dict’
+      from the context: (KnownNat m, KnownNat n)
+        bound by the type signature for:
+                   natIf :: forall (b :: Bool) (m :: GHC.Internal.TypeNats.Nat)
+                                   (n :: GHC.Internal.TypeNats.Nat) ->
+                            (KnownNat m, KnownNat n) => Dict (KnownNat (If b m n))
+        at test/golden/Nat/IfTrue/IfTrue.hs:35:1-18
+    • In the expression: Dict
+      In an equation for ‘natIf’: natIf b m n = Dict
 (deferred type error)
 HasCallStack backtrace:
   collectBacktraces, called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:169:13 in ghc-internal:GHC.Internal.Exception
