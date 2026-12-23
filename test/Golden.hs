@@ -46,7 +46,8 @@ import System.Environment (lookupEnv, setEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (normalise, takeExtension, (<.>), (</>))
 import System.IO (Handle, hClose, openTempFile)
-import System.Process (StdStream (CreatePipe), createProcess, proc, std_err, std_out, waitForProcess)
+import System.Process (StdStream (CreatePipe), proc, std_err, std_out, waitForProcess, withCreateProcess)
+import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Golden (goldenVsString)
 import Test.Tasty.HUnit (assertFailure, testCase)
@@ -220,6 +221,10 @@ compileArgs dir fx entry =
   concat
     [ ["-v0", "-package", "constraint-rules"]
     , ["-fforce-recomp", "-outputdir", dir]
+    , -- Auxiliary modules a fixture may carry alongside its source, for tests
+      -- that need something imported (the plugin only collects rules from
+      -- imported scope, for instance).
+      ["-i" ++ fixtureDir fx]
     , case fixtureMode fx of
         -- A fixture with no @main@ is compiled and not linked, which is what GHC
         -- does on its own.
@@ -245,19 +250,47 @@ ghc args = do
 -- The output is kept as bytes. Decoding it with the locale encoding would make
 -- the goldens depend on that locale, because GHC's diagnostics are full of
 -- non-ASCII characters.
+--
+-- The run is bounded by 'timeoutSeconds'. A plugin that loops — normalizing a
+-- rule goal against a diverging type family, say — would otherwise hang the
+-- suite until the CI job's own timeout takes the whole run down with it; a
+-- timed-out fixture fails on its own and reports the timeout in the golden.
 runProcess ∷ FilePath → [String] → IO (ExitCode, ByteString, ByteString)
 runProcess exe args = do
-  (_, Just outH, Just errH, ph) ← createProcess (proc exe args){std_out = CreatePipe, std_err = CreatePipe}
-  -- Both pipes are drained at the same time: reading one to the end first
-  -- would deadlock once the other pipe's buffer is full.
-  outVar ← newEmptyMVar
-  errVar ← newEmptyMVar
-  _ ← forkIO (readHandle outH >>= putMVar outVar)
-  _ ← forkIO (readHandle errH >>= putMVar errVar)
-  code ← waitForProcess ph
-  out ← joinReader =<< takeMVar outVar
-  err ← joinReader =<< takeMVar errVar
-  pure (code, out, err)
+  timed ← timeout (timeoutSeconds * 1000000) runOnce
+  case timed of
+    Just result → pure result
+    Nothing → pure (ExitFailure 101, mempty, timeoutReport)
+ where
+  runOnce = do
+    withCreateProcess
+      (proc exe args){std_out = CreatePipe, std_err = CreatePipe}
+      \_ outH errH ph → case (outH, errH) of
+        -- Both are @Just@ by the @CreatePipe@ request; the error branch only
+        -- exists so the match is exhaustive.
+        (Just outH', Just errH') → do
+          -- Both pipes are drained at the same time: reading one to the end
+          -- first would deadlock once the other pipe's buffer is full.
+          outVar ← newEmptyMVar
+          errVar ← newEmptyMVar
+          _ ← forkIO (readHandle outH' >>= putMVar outVar)
+          _ ← forkIO (readHandle errH' >>= putMVar errVar)
+          code ← waitForProcess ph
+          out ← joinReader =<< takeMVar outVar
+          err ← joinReader =<< takeMVar errVar
+          pure (code, out, err)
+        _ → ioError (userError "Golden.hs: the fixture process has no piped output")
+
+-- | How long, in seconds, a single compiler or program run may take before
+-- the fixture is failed out. Compiling a fixture from scratch takes well
+-- under a second, so this only ever catches a run that does not terminate.
+timeoutSeconds ∷ Int
+timeoutSeconds = 10
+
+-- | The golden's contribution for a run that was killed for taking longer
+-- than 'timeoutSeconds'.
+timeoutReport ∷ ByteString
+timeoutReport = BC.pack ("=== timed out after " ++ show timeoutSeconds ++ " seconds ===\n")
 
 -- | Read a handle to the end, reporting a failure as a value. A reader that
 -- throws must still fill its 'MVar', or joining the two readers would wait
