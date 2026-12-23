@@ -8,9 +8,10 @@
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UnicodeSyntax #-}
 
-module Data.Constraint.Rule.TH (Rule (..), Spec (spec, specWith), ref) where
+module Data.Constraint.Rule.TH (Rule (..), Spec (spec), ref) where
 
 import Data.Class.Closed.TH
+import Data.Coerce (coerce)
 import Data.Constraint.Rule
 import Data.Proxy
 import Language.Haskell.TH.Lib
@@ -27,26 +28,30 @@ close
     instance Rule Exp where
       rule = ruleExp
 
-    -- The argument list is taken whole rather than accumulated by a
-    -- variadic @Spec a ⇒ Spec (Q Type → a)@ instance: GHC cannot select
-    -- that instance from the argument, because the quote monad of a
-    -- @[t| |]@ bracket is exactly the variable the instance would have
-    -- to fix, so @$(spec 'name [t| T |])@ never elaborates (the
-    -- limitation behind GHC proposal #246). Applied to a concrete
-    -- '[Q Type]', the bracket's monad is pinned by ordinary
-    -- unification, and only the result type is class-selected — which
-    -- the splice context already determines.
+    -- The variadic instance takes the bracket's monad as a variable of
+    -- its own, pinned by an equality in the context. An instance head
+    -- that fixes it — @Spec (Q Type → a)@ — is never selected: matching
+    -- it needs the class argument to determine the quote monad of a
+    -- @[t| |]@ argument, and GHC defers that even when the instance is
+    -- the single, fully concrete candidate, then reports the monad
+    -- ambiguous (the limitation behind GHC proposal #246). A head with
+    -- its own monad variable matches any bracket by bare unification,
+    -- and the equality — which selection pushes into the context — is
+    -- what determines it.
     class Spec a where
       spec ∷ Name → a
-      spec name = specWith name []
+      spec name = specHelper name []
 
-      specWith ∷ Name → [Q Type] → a
+      specHelper ∷ Name → [Q Type] → a
 
     instance Spec (Q Type) where
-      specWith = specType
+      specHelper = specType
 
     instance Spec (Q Exp) where
-      specWith = specExp
+      specHelper = specExp
+
+    instance (Spec a, m ~ Q) ⇒ Spec (m Type → a) where
+      specHelper name args arg = specHelper name (coerce arg : args)
     |]
 
 -- | Refers to the name of a rule, for use with NoIntro, NoDeriv, and NoSimpl.

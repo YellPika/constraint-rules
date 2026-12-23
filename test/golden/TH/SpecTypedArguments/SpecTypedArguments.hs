@@ -11,7 +11,7 @@ module SpecTypedArguments (plusFive) where
 import Data.Constraint (Dict (Dict))
 import Data.Constraint.Rule (withIntro)
 import Data.Constraint.Rule.Nat (plusNat)
-import Data.Constraint.Rule.TH (specWith)
+import Data.Constraint.Rule.TH (spec)
 import GHC.TypeLits (Nat)
 import GHC.TypeNats (KnownNat, type (+))
 
@@ -20,12 +20,13 @@ import GHC.TypeNats (KnownNat, type (+))
 -- (m + n)@ becomes @'KnownNat' (5 + n)@ with the first argument given,
 -- which this wanted matches under the caller's @'KnownNat' n@.
 --
--- The arguments arrive through 'specWith' as a concrete @['Q' 'Type']@
--- list. Passing them one by one through the variadic instance the class
--- used to have, @$(spec 'plusNat [t| (5 ∷ Nat) |])@, never elaborates:
--- the instance that would fix the bracket's quote monad is the very
--- instance whose selection needs that monad fixed (the limitation
--- behind GHC proposal #246), so GHC reports @Spec (m Type → ExpQ)@ and
--- @Quote m@ unsolved however the call is annotated.
+-- Elaboration is the part at risk: an instance head that fixes the
+-- quote monad of the bracket argument, @Spec (Q Type → a)@ as this
+-- class once had, is never selected, and GHC reports @Spec (m Type →
+-- ExpQ)@ and @Quote m@ unsolved however the call is annotated. The
+-- variadic instance now carries its own monad variable pinned by a
+-- @m ~ Q@ equality in its context, which elaborates, and the golden
+-- records that the supplied argument reaches the plugin: the goal,
+-- instantiated to @KnownNat (5 + n)@, solves and the evidence lints.
 plusFive ∷ ∀ n. KnownNat n ⇒ Dict (KnownNat (5 + n))
-plusFive = withIntro $(specWith 'plusNat [[t|(5 ∷ Nat)|]]) Dict
+plusFive = withIntro $(spec 'plusNat [t|(5 ∷ Nat)|]) Dict

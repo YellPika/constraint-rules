@@ -70,16 +70,12 @@ example ∷ KnownNat n ⇒ Dict (KnownNat (5 + n))
 example = withIntro $(spec 'plusNat) Dict -- Works!
 ```
 
-A rule's quantified type variables can be supplied at the quote, as a list of typed brackets given to `specWith`; the rule's goal is instantiated before matching, so `plusNat`'s `m + n` becomes `5 + n`:
+A rule's quantified type variables can be supplied at the quote as typed brackets; the rule's goal is instantiated before matching, so `plusNat`'s `m + n` becomes `5 + n`:
 
 ```haskell
-import Data.Constraint.Rule.TH (specWith)
-
 example ∷ KnownNat n ⇒ Dict (KnownNat (5 + n))
-example = withIntro $(specWith 'plusNat [[t| (5 ∷ Nat) |]]) Dict -- Works!
+example = withIntro $(spec 'plusNat [t| (5 ∷ Nat) |]) Dict -- Works!
 ```
-
-The arguments are a list, not further arguments of `spec`: GHC cannot determine the quote monad of a `[t| ... |]` bracket through an overloaded argument, because selecting the instance would need the monad the instance fixes, so `$(spec 'plusNat [t| (5 ∷ Nat) |])` does not elaborate at all.
 
 Lastly, we can instruct the plugin to use `plusNat` _by default_ by adding an annotation to `plusNat`:
 
