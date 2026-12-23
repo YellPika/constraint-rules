@@ -423,7 +423,9 @@ discoverFixtures accept = do
       isDir
       (ioError (userError ("Golden.hs: " ++ dir ++ " is not a fixture directory")))
     contents ← listDirectory dir
-    let unexpected = filter (`notElem` [source, golden]) contents
+    -- Alongside the source and golden, a fixture directory may carry extra
+    -- modules, made importable by @compileArgs@; anything else is a mistake.
+    let unexpected = filter (\f → notElem f [source, golden] && takeExtension f /= ".hs") contents
     unless
       (null unexpected)
       ( ioError
