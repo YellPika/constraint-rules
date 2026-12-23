@@ -70,6 +70,13 @@ example ∷ KnownNat n ⇒ Dict (KnownNat (5 + n))
 example = withIntro $(spec 'plusNat) Dict -- Works!
 ```
 
+A rule's quantified type variables can be supplied at the quote as typed brackets; the rule's goal is instantiated before matching, so `plusNat`'s `m + n` becomes `5 + n`:
+
+```haskell
+example ∷ KnownNat n ⇒ Dict (KnownNat (5 + n))
+example = withIntro $(spec 'plusNat [t| (5 ∷ Nat) |]) Dict -- Works!
+```
+
 Lastly, we can instruct the plugin to use `plusNat` _by default_ by adding an annotation to `plusNat`:
 
 ```haskell
