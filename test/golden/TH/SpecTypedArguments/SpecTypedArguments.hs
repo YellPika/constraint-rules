@@ -11,22 +11,21 @@ module SpecTypedArguments (plusFive) where
 import Data.Constraint (Dict (Dict))
 import Data.Constraint.Rule (withIntro)
 import Data.Constraint.Rule.Nat (plusNat)
-import Data.Constraint.Rule.TH (spec)
+import Data.Constraint.Rule.TH (specWith)
 import GHC.TypeLits (Nat)
 import GHC.TypeNats (KnownNat, type (+))
 
--- | Regression witness for ISSUES.md 3.5: the variadic @'Spec' a ⇒ 'Spec'
--- (Q Type → a)@ instance advertises supplying a rule's quantified type
--- arguments as typed brackets, and @plusNat@'s goal @'KnownNat' (m + n)@
--- then becomes @'KnownNat' (5 + n)@, which this wanted matches under the
--- caller's @'KnownNat' n@.
+-- | Witness for ISSUES.md 3.5: quoting a rule with its quantified type
+-- arguments supplied as typed brackets. @plusNat@'s goal @'KnownNat'
+-- (m + n)@ becomes @'KnownNat' (5 + n)@ with the first argument given,
+-- which this wanted matches under the caller's @'KnownNat' n@.
 --
--- Today the spelling does not elaborate: GHC cannot select the instance
--- because the bracket's quote monad is the variable the instance would
--- fix, and reports @Spec (m Type → ExpQ)@ and @Quote m@ unsolved. The
--- golden records the clean compile the fixture should have once the
--- intended spelling elaborates; the form @spec @(Q Type → Q Exp) 'plusNat
--- [t| (5 ∷ Nat) |]@, which works today, resolves this same wanted under
--- the same flags, including @-dcore-lint@.
+-- The arguments arrive through 'specWith' as a concrete @['Q' 'Type']@
+-- list. Passing them one by one through the variadic instance the class
+-- used to have, @$(spec 'plusNat [t| (5 ∷ Nat) |])@, never elaborates:
+-- the instance that would fix the bracket's quote monad is the very
+-- instance whose selection needs that monad fixed (the limitation
+-- behind GHC proposal #246), so GHC reports @Spec (m Type → ExpQ)@ and
+-- @Quote m@ unsolved however the call is annotated.
 plusFive ∷ ∀ n. KnownNat n ⇒ Dict (KnownNat (5 + n))
-plusFive = withIntro $(spec 'plusNat [t|(5 ∷ Nat)|]) Dict
+plusFive = withIntro $(specWith 'plusNat [[t|(5 ∷ Nat)|]]) Dict
