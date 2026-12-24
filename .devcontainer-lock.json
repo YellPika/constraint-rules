@@ -4,16 +4,6 @@
       "version": "2.2.3",
       "resolved": "ghcr.io/devcontainers-extra/features/haskell@sha256:c3fc7bd427d1ea4efcd79038f415723611839135bd9e1097928a6fa55f637aaa",
       "integrity": "sha256:c3fc7bd427d1ea4efcd79038f415723611839135bd9e1097928a6fa55f637aaa"
-    },
-    "ghcr.io/devcontainers/features/common-utils:2": {
-      "version": "2.7.2",
-      "resolved": "ghcr.io/devcontainers/features/common-utils@sha256:08e5a6ad4b672301c2010944217aeea4f428a87f4349d9bbf8bc97211238674b",
-      "integrity": "sha256:08e5a6ad4b672301c2010944217aeea4f428a87f4349d9bbf8bc97211238674b"
-    },
-    "ghcr.io/devcontainers/features/github-cli:1": {
-      "version": "1.1.3",
-      "resolved": "ghcr.io/devcontainers/features/github-cli@sha256:bd7ab48a832228f633239277552c30b353867fef2e5b037e064b4e64f0b843f2",
-      "integrity": "sha256:bd7ab48a832228f633239277552c30b353867fef2e5b037e064b4e64f0b843f2"
     }
   }
 }
