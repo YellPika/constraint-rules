@@ -126,7 +126,7 @@ example ∷ KnownNat n ⇒ Dict (KnownNat (5 + n))
 example = ignoreIntro $(ref 'plusNat) Dict -- Unsatisfied `KnownNat (5 + n)` constraint.
 ```
 
-For derivation rules, prefer the `NoDeriv` constraint in a type signature: the plugin applies derivation rules as soon as it sees a round with no wanted constraints, which can happen before a locally introduced `ignoreDeriv` reaches the givens. A locally introduced `ignoreIntro` does not have this problem, because an introduction rule needs a wanted constraint and that wanted is not created until the body is type checked. A locally introduced `ignoreSimpl` behaves the same way when it suppresses simplification of a wanted, but its no-wanted path can rewrite a given inherited from an enclosing scope, which is then already rewritten inside the body.
+Locally introduced `ignoreIntro` and `ignoreDeriv` suppress default rules of their kind: introduction rules need a wanted constraint, and derivation rules introduce their facts as givens scoped to the wanted constraints that need them, so both are handled once the body's local `Ignore` constraint is in the givens. A locally introduced `ignoreSimpl` suppresses simplification of a wanted, but its no-wanted path can rewrite a given inherited from an enclosing scope, which is then already rewritten inside the body.
 
 `Use` and `Ignore` constraints have universal instances, so GHC may warn about simplifiable class constraints under `-Wall`. Add `{-# OPTIONS_GHC -Wno-simplifiable-class-constraints #-}` to silence that warning if necessary.
 
@@ -183,7 +183,7 @@ More precisely, the evidence for every rule application is the rule's own `Dict`
 2. Within each kind, explicitly requested rules before default rules.
 3. Within each of those groups, the order is unspecified (it follows the order in which GHC presents the constraints and the imported names).
 
-The first rule that matches is applied, and the rest are not tried in that round. An introduction rule is applied to the first wanted constraint it matches. Derivation rules only fire when there are no wanted constraints, i.e. while GHC is processing givens. Because the order within a group is unspecified, be careful about what rules you annotate! If in doubt, choose opt-in over opt-out.
+The first rule that matches is applied, and the rest are not tried in that round. An introduction rule is applied to the first wanted constraint it matches. Derivation rules fire when there are wanted constraints, introducing the derived fact as a given scoped to those wanteds, so it does not leak into enclosing or sibling scopes. Because the order within a group is unspecified, be careful about what rules you annotate! If in doubt, choose opt-in over opt-out.
 
 Do note that this plugin runs _after_ the type-checker has already tried its hardest to solve your constraints, so existing type class instances take priority over introduction rules.
 

@@ -14,6 +14,13 @@ test/golden/Nat/IfFalse/IfFalse.hs:35:15: warning: [GHC-39999] [-Wdeferred-type-
 35 | natIf b m n = Dict
    |               ^^^^
 
+test/golden/Nat/IfFalse/IfFalse.hs:35:15: warning:
+    Rule ‘Data.Constraint.Rule.Nat.ifNat’ could not discharge its premises:
+        Data.Constraint.Rule.Bool.KnownBool b
+   |
+35 | natIf b m n = Dict
+   |               ^^^^
+
 === ghc exit === 0
 === program ===
 fixture: test/golden/Nat/IfFalse/IfFalse.hs:35:15: error: [GHC-39999]

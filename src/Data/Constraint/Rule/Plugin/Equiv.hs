@@ -11,6 +11,9 @@ module Data.Constraint.Rule.Plugin.Equiv (
   EquivClass,
   equivClass,
   contains,
+  MatchState,
+  initMatchState,
+  castedSubst,
   match,
   matchAny,
 ) where
@@ -128,20 +131,54 @@ equivClass = go ?equalities
   go (eq@(coercionKind → Pair lhs rhs) : eqs) t =
     close eq (go eqs lhs) (go eqs rhs) (go eqs t)
 
-match ∷ Type → EquivClass → StateT TCvSubst [] Coercion
+-- | Matching threads both the substitution and the kind coercion each rule
+-- variable was instantiated along. The substitution stores the goal's raw type
+-- for later matching, while the kind coercion records how to cast that type to
+-- the rule variable's declared kind when the rule is applied.
+data MatchState = MatchState
+  { matchSubst ∷ TCvSubst
+  , matchCasts ∷ [(TyVar, Coercion)]
+  }
+
+-- | An initial matching state with no kind coercions recorded yet.
+initMatchState ∷ TCvSubst → MatchState
+initMatchState σ = MatchState σ []
+
+-- | The substitution with every matched type cast to its rule variable's
+-- declared kind.
+castedSubst ∷ MatchState → TCvSubst
+castedSubst (MatchState subst casts) = foldl' castVar subst casts
+ where
+  castVar σ (x, co)
+    | isReflCo co = σ
+    | Just t ← lookupTyVar σ x = extendTvSubstAndInScope σ x (mkCastTy t co)
+    | otherwise = σ
+
+castMatched ∷ Coercion → Type → Coercion → Coercion
+castMatched kindCo t coe
+  | isReflCo kindCo = coe
+  | otherwise = mkTransCo coe (mkGReflRightCo Nominal t kindCo)
+
+match ∷ Type → EquivClass → StateT MatchState [] Coercion
 match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template = do
-  σ ← get
-  case lookupTyVar σ x of
-    Just t → maybe empty pure (goal `containsCo` t)
+  st ← get
+  case lookupTyVar (matchSubst st) x of
+    Just t → do
+      coe ← maybe empty pure (goal `containsCo` t)
+      pure case lookup x (matchCasts st) of
+        Just kindCo → castMatched kindCo t coe
+        Nothing → coe
     Nothing → do
       let (t, coe) = head (flatten goal)
+          σ = matchSubst st
           σ' = extendTvSubstAndInScope σ x t
-      put σ'
-      _ ← match (substTyAddInScope σ' (varType x)) goalKind
-      pure coe
+      put st{matchSubst = σ'}
+      kindCo ← match (substTyAddInScope σ' (varType x)) goalKind
+      modify \st' → st'{matchCasts = (x, kindCo) : matchCasts st'}
+      pure (castMatched kindCo t coe)
 match template ec = matchEquiv (flip match) ec template
 
-matchAny ∷ [Type] → [(EquivClass, a)] → StateT TCvSubst [] [(a, Coercion)]
+matchAny ∷ [Type] → [(EquivClass, a)] → StateT MatchState [] [(a, Coercion)]
 matchAny [] _ = pure []
 matchAny (template : templates) goals = do
   ((goal, x), goals') ← lift (select goals)

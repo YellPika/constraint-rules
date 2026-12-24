@@ -176,13 +176,14 @@ parseRuleGoal ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan →
 -- that a goal written with a reducible type family can match an already
 -- reduced wanted, and keeps the nominal reduction coercion to cast the rule's
 -- evidence along. That coercion is reflexive when nothing reduces, and
--- 'mkTransCo' then drops it from the cast. The reduction is unguarded against
--- diverging type family instances: such a rule already matches nothing, so
--- this trades an inert rule for a loud hang.
+-- 'mkTransCo' then drops it from the cast. The reduction is bounded: a goal
+-- whose type family instances do not terminate within the step budget is
+-- treated as inert rather than hanging compilation.
 parseRuleGoal _ _ _ Intro ct = do
   env ← lift (unsafeTcPluginTcM tcGetFamInstEnvs)
-  let Reduction co ct' = normaliseType env Nominal ct
-  pure (IntroGoal ct' co)
+  case boundedNormalise env ct of
+    Just (Reduction co ct') → pure (IntroGoal ct' co)
+    Nothing → empty
 parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
 parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
@@ -190,6 +191,43 @@ parseRuleGoal ruleElt spn name kind goal = do
   lift . addRuleDiagnostic ruleElt spn $
     hang ("Rule" <+> quotes (ppr name) <+> "has invalid" <+> ppr kind <+> "goal:") 4 (ppr goal)
   empty
+
+-- | Canonicalizes a type with 'normaliseType', provided a bounded structural
+-- traversal first establishes that reducing its type family applications
+-- terminates within the budget.
+boundedNormalise ∷ FamInstEnvs → Type → Maybe Reduction
+boundedNormalise env ct = do
+  _ ← checkNormalises env normaliseBudget ct
+  pure (normaliseType env Nominal ct)
+
+-- | Maximum number of type family reductions attempted while checking that a
+-- rule goal has a normal form.
+normaliseBudget ∷ Int
+normaliseBudget = 1000
+
+-- | Checks that all type family applications reachable from a type reduce
+-- within the given number of steps, returning the remaining budget.
+checkNormalises ∷ FamInstEnvs → Int → Type → Maybe Int
+checkNormalises env budget ty
+  | budget < 0 = Nothing
+  | Just ty' ← coreView ty = checkNormalises env budget ty'
+  | Just (tc, tys) ← splitTyConApp_maybe ty = do
+      budget' ← foldlM (checkNormalises env) budget tys
+      case reduceTyFamApp_maybe env Nominal tc tys of
+        Just (Reduction _ ty') → checkNormalises env (budget' - 1) ty'
+        Nothing → pure budget'
+  | Just (f, x) ← splitAppTy_maybe ty = do
+      budget' ← checkNormalises env budget f
+      checkNormalises env budget' x
+  | Just (_, mult, arg, res) ← splitFunTy_maybe ty = do
+      budget' ← checkNormalises env budget mult
+      budget'' ← checkNormalises env budget' arg
+      checkNormalises env budget'' res
+  | Just (tv, body) ← splitForAllTyVar_maybe ty = do
+      budget' ← checkNormalises env budget (varType tv)
+      checkNormalises env budget' body
+  | Just (ty', _) ← splitCastTy_maybe ty = checkNormalises env budget ty'
+  | otherwise = pure budget
 
 -- | Ensures that every quantified variable of a derivation or simplification
 -- rule can be determined by matching the rule.

@@ -13,6 +13,13 @@ test/golden/Bool/IfBoolUnknownCondition/IfBoolUnknownCondition.hs:29:23: warning
 29 | ifBoolUnknown b m n = isBool
    |                       ^^^^^^
 
+test/golden/Bool/IfBoolUnknownCondition/IfBoolUnknownCondition.hs:29:23: warning:
+    Rule ‘Data.Constraint.Rule.Bool.ifBool’ could not discharge its premises:
+        Data.Constraint.Rule.Bool.KnownBool b
+   |
+29 | ifBoolUnknown b m n = isBool
+   |                       ^^^^^^
+
 === ghc exit === 0
 === program ===
 fixture: test/golden/Bool/IfBoolUnknownCondition/IfBoolUnknownCondition.hs:29:23: error: [GHC-39999]
