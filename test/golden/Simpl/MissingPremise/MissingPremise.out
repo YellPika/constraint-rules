@@ -1,5 +1,5 @@
 === diagnostics ===
-test/golden/Simpl/MissingPremise/MissingPremise.hs:34:24: warning: [GHC-39999] [-Wdeferred-type-errors]
+test/golden/Simpl/MissingPremise/MissingPremise.hs:30:24: warning: [GHC-39999] [-Wdeferred-type-errors]
     • Could not deduce ‘KnownNat (If b m n)’
         arising from a use of ‘Dict’
       from the context: (KnownNat m, KnownNat n)
@@ -8,18 +8,18 @@ test/golden/Simpl/MissingPremise/MissingPremise.hs:34:24: warning: [GHC-39999] [
                                             (m :: GHC.Internal.TypeNats.Nat)
                                             (n :: GHC.Internal.TypeNats.Nat) ->
                                      (KnownNat m, KnownNat n) => Dict (KnownNat (If b m n))
-        at test/golden/Simpl/MissingPremise/MissingPremise.hs:34:1-27
+        at test/golden/Simpl/MissingPremise/MissingPremise.hs:30:1-27
     • In the expression: Dict
       In an equation for ‘natIfNoPremise’: natIfNoPremise b m n = Dict
    |
-34 | natIfNoPremise b m n = Dict
+30 | natIfNoPremise b m n = Dict
    |                        ^^^^
 
-test/golden/Simpl/MissingPremise/MissingPremise.hs:34:24: warning:
+test/golden/Simpl/MissingPremise/MissingPremise.hs:30:24: warning:
     Rule ‘Data.Constraint.Rule.Nat.ifNat’ could not discharge its premises:
         Data.Constraint.Rule.Bool.KnownBool b
    |
-34 | natIfNoPremise b m n = Dict
+30 | natIfNoPremise b m n = Dict
    |                        ^^^^
 
 === ghc exit === 0

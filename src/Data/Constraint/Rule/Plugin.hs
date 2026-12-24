@@ -20,6 +20,7 @@ import Data.Constraint.Rule.Plugin.Rule
 import Control.Monad
 import Control.Monad.Trans.State
 import Data.Constraint
+import Data.Foldable (traverse_)
 
 plugin ∷ Plugin
 plugin =
@@ -55,17 +56,28 @@ solve (Dict, Dict, Dict) evBinds givens wanteds = do
 
   applyRules evBinds givens'' wanteds rules
 
+data ApplyResult = ApplyResult
+  { resultProgress ∷ Bool
+  , resultAction ∷ TcPluginM TcPluginSolveResult
+  }
+
+applied ∷ TcPluginM TcPluginSolveResult → ApplyResult
+applied = ApplyResult True
+
 applyRules ∷ (Cached, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → [Rule] → TcPluginM TcPluginSolveResult
 applyRules evBinds givens wanteds = go
  where
   go [] = pure (pluginOk [] [])
-  go (rule : rules) = case applyRule evBinds givens wanteds rule of
-    [] → do
-      trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
-      go rules
-    apply : _ → do
-      unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList (ruleElt rule)))
-      apply
+  go (rule : rules) = do
+    let results = applyRule evBinds givens wanteds rule
+    case filter resultProgress results of
+      [] → do
+        traverse_ resultAction results
+        trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
+        go rules
+      apply : _ → do
+        unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList (ruleElt rule)))
+        resultAction apply
 
 -- | The givens as goals to match rule premises against, each paired with the
 -- evidence it carries.
@@ -76,95 +88,136 @@ givenGoals = map (\ct → (equivClass (ctPred ct), ctEvidence ct))
 castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
 castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 
-applyRule ∷ (Cached, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → Rule → [TcPluginM TcPluginSolveResult]
+applyRule ∷ (Cached, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → Rule → [ApplyResult]
 applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
   ct ← wanteds
-  (coe, σ) ← runStateT (match template (equivClass (ctPred ct))) ruleArgs
-  pure do
-    (σ', args) ← instantiate σ ruleVars
-    evs ← traverse (wantedAt (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
-    trace @"Intro" $
-      hang (text "Applying Intro") 4 (ppr rule)
-        $$ text "with"
-          <+> ppr σ'
+  (coe, matchState) ← runStateT (match template (equivClass (ctPred ct))) (initMatchState ruleArgs)
+  let σ = castedSubst matchState
+  pure
+    ( applied do
+        (σ', args) ← instantiate σ ruleVars
+        evs ← traverse (wantedAt (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
+        trace @"Intro" $
+          hang (text "Applying Intro") 4 (ppr rule)
+            $$ text "with"
+              <+> ppr σ'
 
-    let ruleExpr = mkRuleExpr ruleDef args (map ctEvExpr evs)
-    openEv ← caseDictExpr ruleExpr Var
-    -- The rule's evidence proves the goal as written, while the match
-    -- connects its canonical form to the wanted; chain the goal's reduction
-    -- in front of the match's coercion to get from written to wanted. The
-    -- reduction is reflexive unless the goal mentions a reducible type
-    -- family, and 'mkTransCo' then drops it, leaving the old cast.
-    let castExpr = mkCast openEv (mkSubCo (mkTransCo (substCo σ' goalCo) (mkSymCo coe)))
-    pure (pluginOk [(EvExpr castExpr, ct)] (map mkNonCanonical evs))
+        let ruleExpr = mkRuleExpr ruleDef args (map ctEvExpr evs)
+        openEv ← caseDictExpr ruleExpr Var
+        -- The rule's evidence proves the goal as written, while the match
+        -- connects its canonical form to the wanted; chain the goal's reduction
+        -- in front of the match's coercion to get from written to wanted. The
+        -- reduction is reflexive unless the goal mentions a reducible type
+        -- family, and 'mkTransCo' then drops it, leaving the old cast.
+        let castExpr = mkCast openEv (mkSubCo (mkTransCo (substCo σ' goalCo) (mkSymCo coe)))
+        pure (pluginOk [(EvExpr castExpr, ct)] (map mkNonCanonical evs))
+    )
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
-  guard (null wanteds)
-  (evs, σ) ← runStateT (matchAny ruleCts (givenGoals givens)) ruleArgs
+  guard (not (null wanteds))
+  (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) (initMatchState ruleArgs)
+  let σ = castedSubst matchState
   args ← maybeToList (typeArgs σ ruleVars)
   let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
       goal = dictGoal ruleExpr
   guard (not (isCached goal))
-  pure do
-    trace @"Deriv" $
-      hang (text "Applying Deriv") 4 (ppr rule)
-        $$ text "with"
-          <+> ppr σ
-    cachedExpr ← cached goal
-    openEv ← caseDictExpr ruleExpr Var
-    cachedEv ← caseDictExpr cachedExpr Var
-    emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
-applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} = do
-  let noWanteds = null wanteds
-  ct ← if noWanteds then givens else wanteds
-
-  child ← children (ctPred ct)
-  σ ← execStateT (match lhs (equivClass child)) ruleArgs
-  (evs, σ') ← runStateT (matchAny ruleCts (givenGoals givens)) σ
-  args ← maybeToList (typeArgs σ' ruleVars)
-  let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
-      goal = dictGoal ruleExpr
-  guard (not (isCached goal))
-  let source = ctPred ct
-      lhs' = substTyAddInScope σ' lhs
-      rhs' = substTyAddInScope σ' rhs
-      target = replaceType lhs' rhs' source
-  pure do
-    trace @"Simpl" $
-      hang (text "Applying Simpl") 4 (ppr rule)
-        $$ text "with"
-          <+> ppr σ'
-    cachedExpr ← cached goal
-    cachedEv ← caseDictExpr cachedExpr Var
-    case (noWanteds, getClassPredTys_maybe source) of
-      (True, Just _)
-        | not (eqType source target) → do
-            -- Unpack the rule’s evidence and cast the original given’s evidence
-            -- by its equality witness, lifted through the structure of the
-            -- constraint. In Core:
-            --
-            --     case ruleExpr of
-            --       Dict dict -> case ruleWitness goal lhs' rhs' dict of
-            --         co -> cast givenExpr (SubCo (liftType (CoVarCo co) lhs' rhs' source))
-            --
-            -- Every occurrence of @lhs'@ inside @source@ is thereby rewritten
-            -- along the rule’s own proof, rather than along an unchecked
-            -- fabricated coercion.
-            Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
-            coName ← unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
-            let coVar = mkCoVar coName coTy
-                castExpr =
-                  mkCast
-                    (ctEvExpr (ctEvidence ct))
-                    (mkSubCo (liftType (mkCoVarCo coVar) lhs' rhs' source))
-            rewrittenExpr ← caseDictExpr ruleExpr \dict →
-              Case (selExpr `mkApps` [Var dict]) coVar target [Alt DEFAULT [] castExpr]
-            ev ← newGiven evBinds (ctLoc ct) target rewrittenExpr
-            cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
-            pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
-      _ → do
+  pure
+    ( applied do
+        trace @"Deriv" $
+          hang (text "Applying Deriv") 4 (ppr rule)
+            $$ text "with"
+              <+> ppr σ
+        cachedExpr ← cached goal
         openEv ← caseDictExpr ruleExpr Var
+        cachedEv ← caseDictExpr cachedExpr Var
         emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
-
+    )
+applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
+  successes ++ failures
+ where
+  noWanteds = null wanteds
+  cts = if noWanteds then givens else wanteds
+  lhsMatches =
+    [ (ct, child, lhsState)
+    | ct ← cts
+    , child ← children (ctPred ct)
+    , lhsState ← execStateT (match lhs (equivClass child)) (initMatchState ruleArgs)
+    ]
+  premiseMatches = runStateT (matchAny ruleCts (givenGoals givens))
+  successes =
+    [ ApplyResult
+        { resultProgress = True
+        , resultAction = do
+            trace @"Simpl" $
+              hang (text "Applying Simpl") 4 (ppr rule)
+                $$ text "with"
+                  <+> ppr σ'
+            cachedExpr ← cached goal
+            cachedEv ← caseDictExpr cachedExpr Var
+            case (noWanteds, getClassPredTys_maybe source) of
+              (True, Just _)
+                | not (eqType source target) → do
+                    -- Unpack the rule’s evidence and cast the original given’s evidence
+                    -- by its equality witness, lifted through the structure of the
+                    -- constraint. In Core:
+                    --
+                    --     case ruleExpr of
+                    --       Dict dict -> case ruleWitness goal lhs' rhs' dict of
+                    --         co -> cast givenExpr (SubCo (liftType (CoVarCo co) lhs' rhs' source))
+                    --
+                    -- Every occurrence of @lhs'@ inside @source@ is thereby rewritten
+                    -- along the rule’s own proof, rather than along an unchecked
+                    -- fabricated coercion.
+                    Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
+                    coName ← unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
+                    let coVar = mkCoVar coName coTy
+                        castExpr =
+                          mkCast
+                            (ctEvExpr (ctEvidence ct))
+                            (mkSubCo (liftType (mkCoVarCo coVar) lhs' rhs' source))
+                    rewrittenExpr ← caseDictExpr ruleExpr \dict →
+                      Case (selExpr `mkApps` [Var dict]) coVar target [Alt DEFAULT [] castExpr]
+                    ev ← newGiven evBinds (ctLoc ct) target rewrittenExpr
+                    cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
+                    pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
+              _ → do
+                openEv ← caseDictExpr ruleExpr Var
+                emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
+        }
+    | (ct, _, lhsState) ← lhsMatches
+    , (evs, matchState) ← premiseMatches lhsState
+    , let σ' = castedSubst matchState
+          args = fromMaybe [] (typeArgs σ' ruleVars)
+          ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
+          goal = dictGoal ruleExpr
+          source = ctPred ct
+          lhs' = substTyAddInScope σ' lhs
+          rhs' = substTyAddInScope σ' rhs
+          target = replaceType lhs' rhs' source
+    , not (isCached goal)
+    ]
+  failures =
+    [ ApplyResult
+        { resultProgress = False
+        , resultAction = do
+            let σ = castedSubst lhsState
+                premises = map (substTyAddInScope σ) ruleCts
+                failedPremises =
+                  case filter (not . entailed) premises of
+                    [] → premises
+                    ps → ps
+                entailed p = any (\(ec, _) → not (null (runStateT (match p ec) lhsState))) (givenGoals givens)
+            addWarningMessageAt (ctSpan ct) $
+              hang
+                (text "Rule" <+> quotes (ppr ruleDef) <+> text "could not discharge its premises:")
+                4
+                (vcat (map ppr failedPremises))
+            pure (pluginOk [] [])
+        }
+    | not noWanteds
+    , (ct, child, lhsState) ← lhsMatches
+    , eqType child (ctPred ct)
+    , null (premiseMatches lhsState)
+    ]
 mkRuleExpr ∷ Var → [Type] → [EvExpr] → CoreExpr
 mkRuleExpr ruleDef args evs =
   Var ruleDef

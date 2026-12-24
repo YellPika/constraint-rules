@@ -20,15 +20,11 @@ import GHC.TypeNats (KnownNat)
 
 -- | Witness for ISSUES.md 2.5: @ifNat@ matches the wanted
 -- @KnownNat (If b m n)@ but its premise @KnownBool b@ is not in the givens,
--- so the rule cannot fire. The golden expects the plugin to say which rule
--- matched and which premise failed alongside GHC's own unsolved-constraint
--- warning. The plugin diagnostic is a warning at the wanted constraint's
--- location, worded:
+-- so the rule cannot fire. The plugin says which rule matched and which
+-- premise failed alongside GHC's own unsolved-constraint warning, at the
+-- wanted constraint's location:
 --
 -- > Rule ‘Data.Constraint.Rule.Nat.ifNat’ could not discharge its premises:
 -- >     Data.Constraint.Rule.Bool.KnownBool b
---
--- Today only GHC's bare @Could not deduce@ warning is produced, so this
--- fixture is red until the premise diagnostic is implemented.
 natIfNoPremise ∷ ∀ b m n → (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (If b m n))
 natIfNoPremise b m n = Dict
