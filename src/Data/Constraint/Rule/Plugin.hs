@@ -100,12 +100,6 @@ isRuleArgListTy _ = Nothing
 
 type Cache = (?cache ∷ IORef [Type])
 
-newCache ∷ TcPluginM (Dict Cache)
-newCache = tcPluginIO do
-  ref ← newIORef []
-  let ?cache = ref
-  pure Dict
-
 cachedTerm ∷ (Cache, Definitions) ⇒ Type → TcPluginM EvExpr
 cachedTerm t = do
   i ← tcPluginIO do
@@ -123,12 +117,6 @@ isCached ∷ CachedSet ⇒ Type → Bool
 isCached t = any (eqType t) ?cached
 
 type Messages = ?messages ∷ IORef ([(SrcSpan, SDoc)], [(SrcSpan, SDoc)])
-
-newMessages ∷ TcPluginM (Dict Messages)
-newMessages = do
-  ref ← tcPluginIO (newIORef ([], []))
-  let ?messages = ref
-  pure Dict
 
 addErrorMessageAt ∷ Messages ⇒ SrcSpan → SDoc → TcPluginM ()
 addErrorMessageAt spn doc =
@@ -148,8 +136,7 @@ reportMessages = do
       atStart _ = False
 
       pick msg@(loc, _) msg'@(loc', _)
-        | atStart loc || atStart loc' = [msg]
-        | loc == loc' = [msg]
+        | atStart loc || atStart loc' || loc == loc' = [msg]
         | otherwise = [msg, msg']
 
       insert msg [] = [msg]
@@ -164,11 +151,9 @@ reportMessages = do
 type TraceKeys = (?traceKeys ∷ [(FastString, SrcSpan)])
 
 trace ∷ ∀ key. (KnownSymbol key, Messages, TraceKey key, TraceKeys) ⇒ SDoc → TcPluginM ()
-trace doc = case lookup traceKey ?traceKeys of
+trace doc = case lookup (fsLit (symbolVal (Proxy @key))) ?traceKeys of
   Just spn → addWarningMessageAt spn doc
   Nothing → pure ()
- where
-  traceKey = fsLit (symbolVal (Proxy @key))
 
 type Equalities = (?equalities ∷ [Coercion])
 
@@ -394,8 +379,7 @@ findIgnored = mapMaybeM \ct → go (ctSpan ct) (ctPred ct)
 
 findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
 findSpecifiedRules cts = do
-  results ← traverse (\ct → maybe (Left ct) Right <$> go ct) cts
-  let (cts', rules) = partitionEithers results
+  (cts', rules) ← partitionEithers <$> traverse (\ct → maybe (Left ct) Right <$> go ct) cts
   pure (rules, cts')
  where
   go ct@(ctPred → t@(UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]])) = runMaybeT do
@@ -508,16 +492,9 @@ checkNormalises env budget ty
       case reduceTyFamApp_maybe env Nominal tc tys of
         Just (Reduction _ ty') → checkNormalises env (budget' - 1) ty'
         Nothing → pure budget'
-  | Just (f, x) ← splitAppTy_maybe ty = do
-      budget' ← checkNormalises env budget f
-      checkNormalises env budget' x
-  | Just (_, mult, arg, res) ← splitFunTy_maybe ty = do
-      budget' ← checkNormalises env budget mult
-      budget'' ← checkNormalises env budget' arg
-      checkNormalises env budget'' res
-  | Just (tv, body) ← splitForAllTyVar_maybe ty = do
-      budget' ← checkNormalises env budget (varType tv)
-      checkNormalises env budget' body
+  | Just (f, x) ← splitAppTy_maybe ty = foldlM (checkNormalises env) budget [f, x]
+  | Just (_, mult, arg, res) ← splitFunTy_maybe ty = foldlM (checkNormalises env) budget [mult, arg, res]
+  | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM (checkNormalises env) budget [varType tv, body]
   | Just (ty', _) ← splitCastTy_maybe ty = checkNormalises env budget ty'
   | otherwise = pure budget
 
@@ -586,16 +563,22 @@ plugin =
     { tcPlugin = \_ →
         Just
           TcPlugin
-            { tcPluginInit = (,,) <$> findDefinitions <*> newCache <*> newMessages
+            { tcPluginInit =
+                (,,)
+                  <$> findDefinitions
+                  <*> tcPluginIO (newIORef [])
+                  <*> tcPluginIO (newIORef ([], []))
             , tcPluginSolve = solve
             , tcPluginRewrite = const emptyUFM
-            , tcPluginStop = \(_, _, Dict) → reportMessages
+            , tcPluginStop = \(_, _, msgs) → let ?messages = msgs in reportMessages
             }
     , pluginRecompile = purePlugin
     }
 
-solve ∷ (Dict Definitions, Dict Cache, Dict Messages) → EvBindsVar → [Ct] → [Ct] → TcPluginM TcPluginSolveResult
-solve (Dict, Dict, Dict) evBinds givens wanteds = do
+solve ∷ (Dict Definitions, IORef [Type], IORef ([(SrcSpan, SDoc)], [(SrcSpan, SDoc)])) → EvBindsVar → [Ct] → [Ct] → TcPluginM TcPluginSolveResult
+solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
+  let ?cache = cacheRef
+      ?messages = msgsRef
   let ?traceKeys =
         mapMaybe
           ( \ct → case ctPred ct of
@@ -615,11 +598,21 @@ solve (Dict, Dict, Dict) evBinds givens wanteds = do
         , isEqPrimPred (ctPred ct)
         ]
 
-  let pprEquality x = ppr x <+> text "∷" <+> ppr (coercionKind x)
-  trace @"Equalities" (ppr (map pprEquality ?equalities))
+  trace @"Equalities" $
+    ppr (map (\x → ppr x <+> text "∷" <+> ppr (coercionKind x)) ?equalities)
 
-  results ← traverse getCached givens
-  let (cachedTys, givens') = partitionEithers results
+  (cachedTys, givens') ←
+    partitionEithers
+      <$> traverse
+        ( \ct → case ctPred ct of
+            CachedTy [NumLitTy i] →
+              Left
+                <$> tcPluginIO do
+                  cache ← readIORef ?cache
+                  pure (cache !! fromIntegral i)
+            _ → pure (Right ct)
+        )
+        givens
   let ?cached = cachedTys
   trace @"Cached" (ppr ?cached)
 
@@ -627,14 +620,6 @@ solve (Dict, Dict, Dict) evBinds givens wanteds = do
   trace @"Rules" (ppr rules)
 
   applyRules evBinds givens'' wanteds rules
- where
-  getCached ct = case ctPred ct of
-    CachedTy [NumLitTy i] →
-      Left
-        <$> tcPluginIO do
-          cache ← readIORef ?cache
-          pure (cache !! fromIntegral i)
-    _ → pure (Right ct)
 
 data ApplyResult = ApplyResult
   { resultProgress ∷ Bool
@@ -676,7 +661,7 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
   pure
     ( applied do
         (σ', args) ← instantiate σ ruleVars
-        evs ← traverse (wantedAt (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
+        evs ← traverse (newWanted (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
         trace @"Intro" $
           hang (text "Applying Intro") 4 (ppr rule)
             $$ text "with"
@@ -946,9 +931,4 @@ emitGivens _ loc givens wanteds = do
   pure (pluginOk (zip (map EvExpr evs) wanteds) [mkNonCanonical ev])
 
 pluginOk ∷ [(EvTerm, Ct)] → [Ct] → TcPluginSolveResult
-pluginOk solved newCts =
-  TcPluginSolveResult
-    { tcPluginInsolubleCts = []
-    , tcPluginSolvedCts = solved
-    , tcPluginNewCts = newCts
-    }
+pluginOk = TcPluginSolveResult []

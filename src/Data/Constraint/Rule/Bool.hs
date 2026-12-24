@@ -1,8 +1,10 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE ConstraintKinds #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE QuantifiedConstraints #-}
+{-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE StandaloneDeriving #-}
 {-# LANGUAGE TypeApplications #-}
@@ -53,6 +55,11 @@ class KnownBool b where isBool ∷ IsBool b
 instance KnownBool 'True where isBool = IsTrue
 instance KnownBool 'False where isBool = IsFalse
 
+boolCases ∷ ∀ b r. KnownBool b ⇒ (b ~ 'True ⇒ r) → (b ~ 'False ⇒ r) → r
+boolCases t f = case isBool @b of
+  IsTrue → t
+  IsFalse → f
+
 -- | A singleton for a promoted 'Ordering'.
 data IsOrdering o where
   IsLT ∷ IsOrdering 'LT
@@ -92,45 +99,26 @@ ordCond =
 
 {-# ANN ifConstraint Intro #-}
 ifConstraint ∷ ∀ b p q. (KnownBool b, b ~ 'False ⇒ q, b ~ 'True ⇒ p) ⇒ Dict (If b p q)
-ifConstraint =
-  case isBool @b of
-    IsTrue → Dict
-    IsFalse → Dict
+ifConstraint = boolCases @b Dict Dict
 
 -- | @KnownBool@ for @If b m n@. Demands @KnownBool b@, because with no
 -- singleton for the condition neither branch can be picked out.
 {-# ANN ifBool Simpl #-}
 ifBool ∷ ∀ b m n. KnownBool b ⇒ Dict (KnownBool (If b m n) ~ If b (KnownBool m) (KnownBool n))
-ifBool = case isBool @b of
-  IsTrue → Dict
-  IsFalse → Dict
+ifBool = boolCases @b Dict Dict
 
 {-# ANN andBool Intro #-}
 andBool ∷ ∀ b c. (KnownBool b, KnownBool c) ⇒ Dict (KnownBool (b && c))
-andBool =
-  case isBool @b of
-    IsTrue → Dict
-    IsFalse → Dict
+andBool = boolCases @b Dict Dict
 
 {-# ANN orBool Intro #-}
 orBool ∷ ∀ b c. (KnownBool b, KnownBool c) ⇒ Dict (KnownBool (b || c))
-orBool =
-  case isBool @b of
-    IsTrue → Dict
-    IsFalse → Dict
+orBool = boolCases @b Dict Dict
 
 {-# ANN notBool Intro #-}
 notBool ∷ ∀ b. KnownBool b ⇒ Dict (KnownBool (Not b))
-notBool =
-  case isBool @b of
-    IsTrue → Dict
-    IsFalse → Dict
+notBool = boolCases @b Dict Dict
 
 {-# ANN equalBool Intro #-}
 equalBool ∷ ∀ b c. (KnownBool b, KnownBool c) ⇒ Dict (KnownBool (b == c))
-equalBool =
-  case (isBool @b, isBool @c) of
-    (IsTrue, IsTrue) → Dict
-    (IsFalse, IsTrue) → Dict
-    (IsTrue, IsFalse) → Dict
-    (IsFalse, IsFalse) → Dict
+equalBool = boolCases @b (boolCases @c Dict Dict) (boolCases @c Dict Dict)

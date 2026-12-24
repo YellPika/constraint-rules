@@ -8,7 +8,6 @@ module Data.Constraint.Rule.Plugin.Prelude (
   pluginWarnAt,
   srcSpanOf,
   valBinder,
-  wantedAt,
 ) where
 
 import GHC.Builtin.Types.Prim as GHC
@@ -76,13 +75,7 @@ pluginWarnAt rsn spn doc =
     ( do
         ctx ← GHC.getNamePprCtx
         GHC.addMessages . singleMessage $
-          MsgEnvelope
-            { errMsgSpan = spn
-            , errMsgContext = ctx
-            , errMsgDiagnostic = pluginDiagnostic rsn doc
-            , errMsgSeverity = SevWarning
-            , errMsgReason = ResolvedDiagnosticReason rsn
-            }
+          MsgEnvelope spn ctx (pluginDiagnostic rsn doc) SevWarning (ResolvedDiagnosticReason rsn)
     )
 
 -- | A local binder, with the argument flag the plugin always uses.
@@ -92,10 +85,6 @@ localId n = GHC.mkLocalId n ManyTy
 -- | A wildcard local binder, with the argument flag the plugin always uses.
 valBinder ∷ Type → Var
 valBinder = GHC.mkWildValBinder ManyTy
-
--- | Evidence for a fresh wanted constraint at the given location.
-wantedAt ∷ CtLoc → Type → TcPluginM CtEvidence
-wantedAt loc ty = (\ev → ev{ctev_loc = loc}) <$> GHC.newWanted loc ty
 
 -- | The source span of a constraint location.
 srcSpanOf ∷ CtLoc → SrcSpan
