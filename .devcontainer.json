@@ -2,8 +2,6 @@
   "name": "constraint-rules",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-22.04",
   "features": {
-    "ghcr.io/devcontainers/features/common-utils:2": {},
-    "ghcr.io/devcontainers/features/github-cli:1": {},
     "ghcr.io/devcontainers-extra/features/haskell:2": {
       "ghcVersion": "9.10.3",
       "cabalVersion": "latest",
@@ -19,6 +17,7 @@
   },
   "mounts": [
     "source=${env:SSH_AUTH_SOCK},target=/ssh-agent,type=bind",
+    "source=${localEnv:HOME}${localEnv:USERPROFILE}/.ssh/known_hosts,target=/home/vscode/.ssh/known_hosts,type=bind",
     "source=${localEnv:CABAL_STORE_VOLUME:cabal-store},target=/home/vscode/.local/state/cabal,type=volume",
     "source=${localEnv:GH_CONFIG_VOLUME:gh-config},target=/home/vscode/.config/gh,type=volume"
   ],
