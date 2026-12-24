@@ -30,6 +30,7 @@ import Data.Bifunctor
 import Data.Constraint
 import Data.Either (partitionEithers)
 import Data.Foldable (traverse_)
+import qualified Data.Functor as Functor
 import Data.IORef
 import Data.List (findIndex, nub, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), head, toList)
@@ -101,15 +102,14 @@ isRuleArgListTy _ = Nothing
 type Cache = (?cache ∷ IORef [Type])
 
 cachedTerm ∷ (Cache, Definitions) ⇒ Type → TcPluginM EvExpr
-cachedTerm t = do
-  i ← tcPluginIO do
-    cache ← readIORef ?cache
-    case findIndex (eqType t) cache of
-      Just i → pure (fromIntegral i)
-      Nothing → do
-        writeIORef ?cache (cache ++ [t])
-        pure (fromIntegral (length cache))
-  pure (CachedExpr [Type (NumLitTy i)])
+cachedTerm t =
+  CachedExpr . (: []) . Type . NumLitTy . fromIntegral
+    <$> tcPluginIO
+      do
+        cache ← readIORef ?cache
+        case findIndex (eqType t) cache of
+          Just i → pure i
+          Nothing → length cache <$ writeIORef ?cache (cache ++ [t])
 
 type CachedSet = (Cache, ?cached ∷ [Type])
 
@@ -146,14 +146,12 @@ reportMessages = do
 
   (errs, warns) ← tcPluginIO (readIORef ?messages)
   traverse_ (uncurry pluginErrorAt) (undup errs)
-  traverse_ (uncurry (pluginWarnAt WarningWithoutFlag)) (undup warns)
+  traverse_ (uncurry pluginWarnAt) (undup warns)
 
 type TraceKeys = (?traceKeys ∷ [(FastString, SrcSpan)])
 
 trace ∷ ∀ key. (KnownSymbol key, Messages, TraceKey key, TraceKeys) ⇒ SDoc → TcPluginM ()
-trace doc = case lookup (fsLit (symbolVal (Proxy @key))) ?traceKeys of
-  Just spn → addWarningMessageAt spn doc
-  Nothing → pure ()
+trace doc = traverse_ (`addWarningMessageAt` doc) (lookup (fsLit (symbolVal (Proxy @key))) ?traceKeys)
 
 type Equalities = (?equalities ∷ [Coercion])
 
@@ -168,19 +166,15 @@ repr ∷ EquivClass → Type
 repr = fst . head . flatten
 
 flatten ∷ EquivClass → NonEmpty (Type, Coercion)
-flatten (EquivClass t _) = do
-  (t₀, coe₀) ← t
-  (t₁, coe₁) ← flattenInst t₀
-  pure (t₁, mkTransCo coe₀ coe₁)
+flatten (EquivClass t _) =
+  t >>= \(t₀, coe₀) → second (mkTransCo coe₀) <$> flattenInst t₀
 
 flattenInst ∷ EquivInst → NonEmpty (Type, Coercion)
 flattenInst (EApp t u) = do
   (t', coet) ← flatten t
-  (u', coeu) ← flatten u
-  pure (mkAppTy t' u', mkAppCo coet coeu)
-flattenInst (ETyCon c ts) = do
-  ts' ← traverse flatten ts
-  pure (mkTyConApp c (map fst ts'), mkTyConAppCo Nominal c (map snd ts'))
+  bimap (mkAppTy t') (mkAppCo coet) <$> flatten u
+flattenInst (ETyCon c ts) =
+  bimap (mkTyConApp c) (mkTyConAppCo Nominal c) . Functor.unzip <$> traverse flatten ts
 flattenInst (EAtomic t) = (t, mkNomReflCo t) :| []
 
 containsCo ∷ Alternative f ⇒ EquivClass → Type → f Coercion
@@ -254,10 +248,6 @@ data MatchState = MatchState
   , matchCasts ∷ [(TyVar, Coercion)]
   }
 
--- | An initial matching state with no kind coercions recorded yet.
-initMatchState ∷ Subst → MatchState
-initMatchState σ = MatchState σ []
-
 -- | The substitution with every matched type cast to its rule variable's
 -- declared kind.
 castedSubst ∷ MatchState → Subst
@@ -288,8 +278,7 @@ match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template
           σ' = extendTvSubstAndInScope σ x t
       put st{matchSubst = σ'}
       kindCo ← match (substTyAddInScope σ' (varType x)) goalKind
-      modify \st' → st'{matchCasts = (x, kindCo) : matchCasts st'}
-      pure (castMatched kindCo t coe)
+      state \st' → (castMatched kindCo t coe, st'{matchCasts = (x, kindCo) : matchCasts st'})
 match template ec = matchEquiv (flip match) ec template
 
 matchAny ∷ [Type] → [(EquivClass, a)] → StateT MatchState [] [(a, Coercion)]
@@ -297,15 +286,12 @@ matchAny [] _ = pure []
 matchAny (template : templates) goals = do
   ((goal, x), goals') ← lift (select goals)
   coe ← match template goal
-  xs ← matchAny templates goals'
-  pure ((x, coe) : xs)
+  ((x, coe) :) <$> matchAny templates goals'
 
 select ∷ [a] → [(a, [a])]
 select [] = []
 select (x : xs) =
-  (x, xs) : do
-    (y, ys) ← select xs
-    pure (y, x : ys)
+  (x, xs) : (second (x :) <$> select xs)
 
 data Rule = Rule
   { ruleDef ∷ Var
@@ -372,15 +358,15 @@ findIgnored = mapMaybeM \ct → go (ctSpan ct) (ctPred ct)
  where
   go spn (IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]]) =
     fmap (kind,) <$> lookupName spn md var
-  go spn t@(IgnoreTy _) = do
-    addErrorMessageAt spn (hang "Malformatted Ignore constraint:" 4 (ppr t))
-    pure Nothing
+  go spn t@(IgnoreTy _) =
+    Nothing <$ addErrorMessageAt spn (hang "Malformatted Ignore constraint:" 4 (ppr t))
   go _ _ = pure Nothing
 
 findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
-findSpecifiedRules cts = do
-  (cts', rules) ← partitionEithers <$> traverse (\ct → maybe (Left ct) Right <$> go ct) cts
-  pure (rules, cts')
+findSpecifiedRules cts =
+  (\(cts', rules) → (rules, cts'))
+    . partitionEithers
+    <$> traverse (\ct → maybe (Left ct) Right <$> go ct) cts
  where
   go ct@(ctPred → t@(UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]])) = runMaybeT do
     let spn = ctSpan ct
@@ -389,9 +375,8 @@ findSpecifiedRules cts = do
     let vars = ruleVars rule
     checkArgs spn emptySubst t vars args
     pure rule{ruleArgs = mkTvSubstPrs (zip vars args)}
-  go ct@(ctPred → t@(UseTy _)) = do
-    addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
-    pure Nothing
+  go ct@(ctPred → t@(UseTy _)) =
+    Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
   go _ = pure Nothing
 
 findDefaultRules ∷ (Definitions, Messages, TraceKeys) ⇒ TcPluginM [Rule]
@@ -449,10 +434,11 @@ addRuleDiagnostic ruleElt spn doc = case ruleElt of
 
 parseRuleType ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → Type → MaybeT TcPluginM ([Var], [Type], Type)
 parseRuleType _ _ _ (tcSplitForAllTyVars → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
-parseRuleType ruleElt spn name t = do
-  lift . addRuleDiagnostic ruleElt spn $
-    hang "Malformatted Use constraint:" 4 (ppr name <+> "∷" <+> ppr t)
-  empty
+parseRuleType ruleElt spn name t =
+  ( lift . addRuleDiagnostic ruleElt spn $
+      hang "Malformatted Use constraint:" 4 (ppr name <+> "∷" <+> ppr t)
+  )
+    *> empty
 
 parseRuleGoal ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → RuleUsage → Type → MaybeT TcPluginM RuleGoal
 -- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
@@ -470,10 +456,11 @@ parseRuleGoal _ _ _ Intro ct = do
 parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
 parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
-parseRuleGoal ruleElt spn name kind goal = do
-  lift . addRuleDiagnostic ruleElt spn $
-    hang ("Rule" <+> quotes (ppr name) <+> "has invalid" <+> ppr kind <+> "goal:") 4 (ppr goal)
-  empty
+parseRuleGoal ruleElt spn name kind goal =
+  ( lift . addRuleDiagnostic ruleElt spn $
+      hang ("Rule" <+> quotes (ppr name) <+> "has invalid" <+> ppr kind <+> "goal:") 4 (ppr goal)
+  )
+    *> empty
 
 -- | Canonicalizes a type with 'normaliseType', provided a bounded structural
 -- traversal first establishes that reducing its type family applications
@@ -504,33 +491,35 @@ checkRuleVars ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan →
 checkRuleVars _ _ _ Intro _ _ _ = pure ()
 checkRuleVars ruleElt spn name _ vars cts goal = do
   let matched = case goal of
-        DerivGoal _ → cts
         SimplGoal lhs _ → lhs : cts
-        _ → []
+        _ → cts
       -- Include variable kinds so kind-only variables are also considered covered.
       covered = tyCoVarsOfTypesList (matched ++ map varType vars)
       missing = filter (`notElem` covered) vars
-  unless (null missing) do
-    lift . addRuleDiagnostic ruleElt spn $
-      hang ("Rule" <+> quotes (ppr name) <+> "has type variables that cannot be inferred by matching the rule:") 4 (ppr missing)
-    empty
+  unless (null missing) $
+    ( lift . addRuleDiagnostic ruleElt spn $
+        hang ("Rule" <+> quotes (ppr name) <+> "has type variables that cannot be inferred by matching the rule:") 4 (ppr missing)
+    )
+      *> empty
 
 checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → [Var] → [Type] → MaybeT TcPluginM ()
 checkArgs _ _ _ _ [] = pure ()
-checkArgs spn _ t [] _ = do
-  lift . addErrorMessageAt spn $
-    hang "Too many arguments for use constraint:" 4 (ppr t)
-  empty
+checkArgs spn _ t [] _ =
+  ( lift . addErrorMessageAt spn $
+      hang "Too many arguments for use constraint:" 4 (ppr t)
+  )
+    *> empty
 checkArgs spn σ t (var : vars) (arg : args) =
   if isJust (containsCo (equivClass (typeKind arg)) (substTyAddInScope σ (varType var)))
     then checkArgs spn (extendTvSubstAndInScope σ var arg) t vars args
-    else do
-      lift . addErrorMessageAt spn $
-        hang "Malformatted Use constraint:" 4 (ppr t)
-          $$ hang "Expected an argument of type" 4 (ppr (varType var))
-          $$ hang "but" 4 (ppr arg)
-          $$ hang "has type" 4 (ppr (typeKind arg))
-      empty
+    else
+      ( lift . addErrorMessageAt spn $
+          hang "Malformatted Use constraint:" 4 (ppr t)
+            $$ hang "Expected an argument of type" 4 (ppr (varType var))
+            $$ hang "but" 4 (ppr arg)
+            $$ hang "has type" 4 (ppr (typeKind arg))
+      )
+        *> empty
 
 lookupVar ∷ (Messages, TraceKeys) ⇒ Name → TcPluginM (Maybe Var)
 lookupVar name = do
@@ -541,37 +530,35 @@ lookupVar name = do
       global ← unsafeTcPluginTcM (tcLookupImported_maybe name)
       case global of
         Succeeded (AnId x) → pure (Just x)
-        _ → do
-          trace @"Lookup" ("Could not lookup variable" <+> ppr name)
-          pure Nothing
+        _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
 
 lookupName ∷ Messages ⇒ SrcSpan → FastString → FastString → TcPluginM (Maybe Name)
 lookupName spn mdName occ = do
   result ← findImportedModule (mkModuleNameFS mdName) NoPkgQual
   case result of
     Found _ md → Just <$> lookupOrig md (mkVarOccFS occ)
-    FoundMultiple _ → do
-      addErrorMessageAt spn ("Found multiple modules named" <+> quotes (ppr mdName))
-      pure Nothing
-    _ → do
-      addErrorMessageAt spn ("Could not find a module named" <+> quotes (ppr mdName))
-      pure Nothing
+    FoundMultiple _ →
+      Nothing <$ addErrorMessageAt spn ("Found multiple modules named" <+> quotes (ppr mdName))
+    _ →
+      Nothing <$ addErrorMessageAt spn ("Could not find a module named" <+> quotes (ppr mdName))
 
 plugin ∷ Plugin
 plugin =
   defaultPlugin
-    { tcPlugin = \_ →
-        Just
-          TcPlugin
-            { tcPluginInit =
-                (,,)
-                  <$> findDefinitions
-                  <*> tcPluginIO (newIORef [])
-                  <*> tcPluginIO (newIORef ([], []))
-            , tcPluginSolve = solve
-            , tcPluginRewrite = const emptyUFM
-            , tcPluginStop = \(_, _, msgs) → let ?messages = msgs in reportMessages
-            }
+    { tcPlugin =
+        const
+          ( Just
+              TcPlugin
+                { tcPluginInit =
+                    (,,)
+                      <$> findDefinitions
+                      <*> tcPluginIO (newIORef [])
+                      <*> tcPluginIO (newIORef ([], []))
+                , tcPluginSolve = solve
+                , tcPluginRewrite = const emptyUFM
+                , tcPluginStop = \(_, _, msgs) → let ?messages = msgs in reportMessages
+                }
+          )
     , pluginRecompile = purePlugin
     }
 
@@ -579,13 +566,11 @@ solve ∷ (Dict Definitions, IORef [Type], IORef ([(SrcSpan, SDoc)], [(SrcSpan, 
 solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   let ?cache = cacheRef
       ?messages = msgsRef
-  let ?traceKeys =
-        mapMaybe
-          ( \ct → case ctPred ct of
-              TraceTy [StrLitTy key] → Just (key, ctSpan ct)
-              _ → Nothing
-          )
-          givens
+      ?traceKeys =
+        [ (key, ctSpan ct)
+        | ct ← givens
+        , TraceTy [StrLitTy key] ← [ctPred ct]
+        ]
 
   trace @"Constraints" $
     hang (text "Givens:") 4 (ppr givens)
@@ -607,9 +592,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
         ( \ct → case ctPred ct of
             CachedTy [NumLitTy i] →
               Left
-                <$> tcPluginIO do
-                  cache ← readIORef ?cache
-                  pure (cache !! fromIntegral i)
+                <$> tcPluginIO ((!! fromIntegral i) <$> readIORef ?cache)
             _ → pure (Right ct)
         )
         givens
@@ -621,13 +604,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
   applyRules evBinds givens'' wanteds rules
 
-data ApplyResult = ApplyResult
-  { resultProgress ∷ Bool
-  , resultAction ∷ TcPluginM TcPluginSolveResult
-  }
-
-applied ∷ TcPluginM TcPluginSolveResult → ApplyResult
-applied = ApplyResult True
+type ApplyResult = (Bool, TcPluginM TcPluginSolveResult)
 
 applyRules ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → [Rule] → TcPluginM TcPluginSolveResult
 applyRules evBinds givens wanteds = go
@@ -635,14 +612,14 @@ applyRules evBinds givens wanteds = go
   go [] = pure (pluginOk [] [])
   go (rule : rules) = do
     let results = applyRule evBinds givens wanteds rule
-    case filter resultProgress results of
+    case filter fst results of
       [] → do
-        traverse_ resultAction results
+        traverse_ snd results
         trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
         go rules
       apply : _ → do
         unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList (ruleElt rule)))
-        resultAction apply
+        snd apply
 
 -- | The givens as goals to match rule premises against, each paired with the
 -- evidence it carries.
@@ -656,10 +633,10 @@ castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 applyRule ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → Rule → [ApplyResult]
 applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
   ct ← wanteds
-  (coe, matchState) ← runStateT (match template (equivClass (ctPred ct))) (initMatchState ruleArgs)
+  (coe, matchState) ← runStateT (match template (equivClass (ctPred ct))) (MatchState ruleArgs [])
   let σ = castedSubst matchState
   pure
-    ( applied do
+    ( (True,) do
         (σ', args) ← instantiate σ ruleVars
         evs ← traverse (newWanted (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
         trace @"Intro" $
@@ -679,14 +656,14 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
     )
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   guard (not (null wanteds))
-  (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) (initMatchState ruleArgs)
+  (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) (MatchState ruleArgs [])
   let σ = castedSubst matchState
   args ← maybeToList (typeArgs σ ruleVars)
   let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
       goal = dictGoal ruleExpr
   guard (not (isCached goal))
   pure
-    ( applied do
+    ( (True,) do
         trace @"Deriv" $
           hang (text "Applying Deriv") 4 (ppr rule)
             $$ text "with"
@@ -705,11 +682,11 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
     [ (ct, child, lhsState)
     | ct ← cts
     , child ← children (ctPred ct)
-    , lhsState ← execStateT (match lhs (equivClass child)) (initMatchState ruleArgs)
+    , lhsState ← execStateT (match lhs (equivClass child)) (MatchState ruleArgs [])
     ]
   premiseMatches = runStateT (matchAny ruleCts (givenGoals givens))
   successes =
-    [ applied do
+    [ (True,) do
         trace @"Simpl" $
           hang (text "Applying Simpl") 4 (ppr rule)
             $$ text "with"
@@ -758,7 +735,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
     , not (isCached goal)
     ]
   failures =
-    [ ApplyResult False do
+    [ (False,) do
         let σ = castedSubst lhsState
             premises = map (substTyAddInScope σ) ruleCts
             failedPremises =
@@ -819,9 +796,9 @@ replaceType lhs rhs ty
 -- rule’s dictionary, instantiated at the rule’s equality types, alongside the
 -- type of that witness. Supports both @(~)@ and @(~~)@ rule goals.
 ruleWitness ∷ Type → Type → Type → Maybe (CoreExpr, Type)
-ruleWitness (HEqTy [_, _, _, _]) lhs rhs =
+ruleWitness (HEqTy _) lhs rhs =
   Just (mkSel (classSCSelId heqClass 0) [typeKind lhs, typeKind rhs, lhs, rhs])
-ruleWitness (EqTy [_, _, _]) lhs rhs =
+ruleWitness (EqTy _) lhs rhs =
   Just (mkSel (classSCSelId eqClass 0) [typeKind lhs, lhs, rhs])
 ruleWitness _ _ _ = Nothing
 
@@ -844,17 +821,6 @@ liftType co lhs rhs ty
   | Just (f, x) ← splitAppTy_maybe ty = mkAppCo (liftType co lhs rhs f) (liftType co lhs rhs x)
   | otherwise = mkNomReflCo ty
 
--- | Dependents of the argument at index @i@: argument positions whose type is
--- exactly the variable bound at @i@.
-dependents ∷ [TyVar] → Int → [Int]
-dependents tvs i =
-  let ty = mkTyVarTy (tvs !! i)
-   in [ j
-      | (j, tvj) ← zip [0 ..] tvs
-      , j /= i
-      , eqType (varType tvj) ty
-      ]
-
 -- | Fix kind arguments within a tycon’s binders while leaving any extra
 -- arguments (from an over-applied type family, say) untouched. A kind argument
 -- must follow the kind of the arguments it describes, so @kindOf@ recomputes
@@ -866,8 +832,12 @@ fixKinds ∷ [TyVar] → [a] → (a → a) → [a]
 fixKinds tvs xs kindOf = zipWith f [0 ..] prefix ++ rest
  where
   (prefix, rest) = splitAt (length tvs) xs
-  present = length xs
-  f i x = case filter (< present) (dependents tvs i) of
+  zipped = zip [0 ..] (take (length xs) tvs)
+  f i x = case [ j
+               | (j, tvj) ← zipped
+               , j /= i
+               , eqType (varType tvj) (mkTyVarTy (tvs !! i))
+               ] of
     j : _ → kindOf (xs !! j)
     [] → x
 
@@ -888,25 +858,24 @@ instantiate σ = go σ []
 children ∷ Type → [Type]
 children t =
   t : case t of
-    (splitAppTy_maybe → Just (t₁, t₂)) → children t₁ ++ children t₂
+    (splitAppTy_maybe → Just (t₁, t₂)) → concatMap children [t₁, t₂]
     (splitTyConApp_maybe → Just (_, ts)) → concatMap children ts
-    (splitFunTy_maybe → Just (_, _, t₁, t₂)) → children t₁ ++ children t₂
+    (splitFunTy_maybe → Just (_, _, t₁, t₂)) → concatMap children [t₁, t₂]
     (splitCastTy_maybe → Just (t₁, _)) → children t₁
     _ → []
 
 emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → [Ct] → TcPluginM TcPluginSolveResult
-emitGivens evBinds loc givens [] = do
-  evs ← traverse (\e → newGiven evBinds loc (exprType e) e) givens
-  pure (pluginOk [] (map mkNonCanonical evs))
+emitGivens evBinds loc givens [] =
+  pluginOk [] . map mkNonCanonical <$> traverse (\e → newGiven evBinds loc (exprType e) e) givens
 emitGivens _ loc givens wanteds = do
-  let remap (EqPrimTy [x, y, z, w]) = HEqTy [x, y, z, w]
+  let remap (EqPrimTy tys) = HEqTy tys
       remap t = t
       unmap (EqPrimTy tys) e = Var (classSCSelId heqClass 0) `mkTyApps` tys `mkApps` [e]
       unmap _ e = e
       outputs = map (remap . ctPred) wanteds
   (output, sel) ←
     case outputs of
-      [t] → pure (t, \e _ _ → e)
+      [t] → pure (t, const . const)
       _ → do
         tupleCls ← tcLookupClass (cTupleTyConName (length wanteds))
         pure

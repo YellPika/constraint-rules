@@ -76,22 +76,14 @@ ifNat = case isBool @b of
 -- | @KnownOrdering@ for @CmpNat@.
 {-# ANN cmpNat Intro #-}
 cmpNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownOrdering (CmpNat m n))
-cmpNat = knownOrdering (compare (natVal @m Proxy) (natVal @n Proxy))
-
-{-# ANN equalNat Intro #-}
-equalNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownBool (m == n))
-equalNat = knownBool (natVal @m Proxy == natVal @n Proxy)
-
--- | Construct a @KnownBool@ dictionary from a runtime boolean.
-knownBool ∷ ∀ b. Bool → Dict (KnownBool b)
-knownBool b =
-  if b
-    then unsafeCoerce (Dict ∷ Dict (KnownBool 'True))
-    else unsafeCoerce (Dict ∷ Dict (KnownBool 'False))
-
--- | Construct a @KnownOrdering@ dictionary from a runtime ordering.
-knownOrdering ∷ ∀ o. Ordering → Dict (KnownOrdering o)
-knownOrdering o = case o of
+cmpNat = case compare (natVal @m Proxy) (natVal @n Proxy) of
   LT → unsafeCoerce (Dict ∷ Dict (KnownOrdering 'LT))
   EQ → unsafeCoerce (Dict ∷ Dict (KnownOrdering 'EQ))
   GT → unsafeCoerce (Dict ∷ Dict (KnownOrdering 'GT))
+
+{-# ANN equalNat Intro #-}
+equalNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownBool (m == n))
+equalNat =
+  if natVal @m Proxy == natVal @n Proxy
+    then unsafeCoerce (Dict ∷ Dict (KnownBool 'True))
+    else unsafeCoerce (Dict ∷ Dict (KnownBool 'False))

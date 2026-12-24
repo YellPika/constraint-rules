@@ -69,13 +69,13 @@ pluginErrorAt spn doc =
     (GHC.addErrAt spn (pluginDiagnostic ErrorWithoutFlag doc))
 
 -- | Reports a plugin warning at a specific source span.
-pluginWarnAt ∷ DiagnosticReason → SrcSpan → SDoc → TcPluginM ()
-pluginWarnAt rsn spn doc =
+pluginWarnAt ∷ SrcSpan → SDoc → TcPluginM ()
+pluginWarnAt spn doc =
   unsafeTcPluginTcM
     ( do
         ctx ← GHC.getNamePprCtx
         GHC.addMessages . singleMessage $
-          MsgEnvelope spn ctx (pluginDiagnostic rsn doc) SevWarning (ResolvedDiagnosticReason rsn)
+          MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)
     )
 
 -- | A local binder, with the argument flag the plugin always uses.
