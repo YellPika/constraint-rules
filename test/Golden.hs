@@ -253,14 +253,25 @@ ghc args = do
 --
 -- The run is bounded by 'timeoutSeconds'. A plugin that loops — normalizing a
 -- rule goal against a diverging type family, say — would otherwise hang the
--- suite until the CI job's own timeout takes the whole run down with it; a
--- timed-out fixture fails on its own and reports the timeout in the golden.
+-- suite until the CI job's own timeout takes the whole run down with it. A
+-- timed-out run exits 101 with 'timeoutReport' in its output: a compile fixture
+-- fails the golden comparison, and a run fixture fails as unbuilt.
 runProcess ∷ FilePath → [String] → IO (ExitCode, ByteString, ByteString)
-runProcess exe args = do
-  timed ← timeout (timeoutSeconds * 1000000) runOnce
+runProcess = runProcessWithin (Just timeoutSeconds)
+
+-- | Run a command without a timeout, for setup work whose delay is not a
+-- fixture failure.
+runProcessUnbounded ∷ FilePath → [String] → IO (ExitCode, ByteString, ByteString)
+runProcessUnbounded = runProcessWithin Nothing
+
+-- | Run a command, optionally bounded by a timeout in seconds.
+runProcessWithin ∷ Maybe Int → FilePath → [String] → IO (ExitCode, ByteString, ByteString)
+runProcessWithin limit exe args = do
+  timed ← traverse (\seconds → timeout (seconds * 1000000) runOnce) limit
   case timed of
-    Just result → pure result
-    Nothing → pure (ExitFailure 101, mempty, timeoutReport)
+    Nothing → runOnce
+    Just Nothing → pure (ExitFailure 101, mempty, timeoutReport)
+    Just (Just result) → pure result
  where
   runOnce = do
     withCreateProcess
@@ -319,7 +330,7 @@ prepareGhc root = do
   when (isNothing override && not inEnv) $ do
     let saved = root </> "ghc.environment"
     (code, out, err) ←
-      runProcess
+      runProcessUnbounded
         "cabal"
         ["exec", "--", "sh", "-c", "cp \"$GHC_ENVIRONMENT\" \"$1\"", "sh", saved]
     case code of
