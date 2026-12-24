@@ -35,7 +35,8 @@ oneHop = withIntro $(spec 'plusNat [t|(5 ∷ Nat)|]) Dict
 twoHop ∷ ∀ x y z. (KnownNat x, x ~ y, y ~ z) ⇒ Dict (KnownNat (5 + z))
 twoHop = withIntro $(spec 'plusNat [t|(5 ∷ Nat)|]) Dict
 
--- | Same chain, binders swapped: the merge must not depend on the order the
--- equalities arrive in.
-twoHopReversed ∷ ∀ x y z. (KnownNat x, x ~ y, y ~ z) ⇒ Dict (KnownNat (5 + z))
+-- | The same chain traversed in the opposite direction: the known constraint
+-- is at the far end and the equalities point back toward it. This exercises
+-- the merge and witness composition in the opposite direction.
+twoHopReversed ∷ ∀ x y z. (KnownNat z, y ~ x, z ~ y) ⇒ Dict (KnownNat (5 + x))
 twoHopReversed = withIntro $(spec 'plusNat [t|(5 ∷ Nat)|]) Dict

@@ -22,7 +22,7 @@ import RuleWithDivergentGoal (spinRule)
 -- form, so normalization exceeds the budget and the rule is treated as inert.
 --
 -- The golden records the expected behavior: the rule matches nothing and the
--- rest of the module compiles --- @probe@ solves via @plusNat@ and the
--- fixture exits clean.
-probe ∷ Dict (KnownNat (5 + (5 ∷ Nat)))
+-- rest of the module compiles --- @probe@ solves the open goal via @plusNat@
+-- and the fixture exits clean.
+probe ∷ ∀ (n ∷ Nat). KnownNat n ⇒ Dict (KnownNat (5 + n))
 probe = withIntro $(spec 'plusNat [t|(5 ∷ Nat)|]) Dict
