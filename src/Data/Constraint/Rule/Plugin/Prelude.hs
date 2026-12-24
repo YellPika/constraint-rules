@@ -7,7 +7,6 @@ module Data.Constraint.Rule.Plugin.Prelude (
   pluginErrorAt,
   pluginWarnAt,
   srcSpanOf,
-  TCvSubst,
   valBinder,
   wantedAt,
 ) where
@@ -59,8 +58,6 @@ import GHC.Tc.Utils.Monad as GHC hiding (
  )
 import GHC.Tc.Utils.TcType as GHC
 import GHC.Types.Error as GHC hiding (Messages)
-
-type TCvSubst = Subst
 
 pluginDiagnostic ∷ DiagnosticReason → SDoc → TcRnMessage
 pluginDiagnostic reason doc =

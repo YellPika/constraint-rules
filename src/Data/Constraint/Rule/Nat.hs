@@ -28,7 +28,6 @@ module Data.Constraint.Rule.Nat (
 ) where
 
 import Data.Constraint
-import Data.Constraint.Nat hiding (divNat, gcdNat, lcmNat, minusNat, modNat, plusNat, timesNat)
 import qualified Data.Constraint.Nat as Nat
 import Data.Constraint.Rule
 import Data.Constraint.Rule.Bool
@@ -59,11 +58,11 @@ modNat ∷ ∀ m n. (1 <= n, KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Mod m n
 modNat = evidence (Nat.modNat @m @n)
 
 {-# ANN lcmNat Intro #-}
-lcmNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Lcm m n))
+lcmNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Nat.Lcm m n))
 lcmNat = evidence (Nat.lcmNat @m @n)
 
 {-# ANN gcdNat Intro #-}
-gcdNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Gcd m n))
+gcdNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Nat.Gcd m n))
 gcdNat = evidence (Nat.gcdNat @m @n)
 
 -- | @KnownNat@ for @If b m n@. Demands @KnownBool b@, because with no

@@ -72,5 +72,4 @@ specExp ∷ Name → [Q Type] → Q Exp
 specExp name args = [e|Proxy @($(specType name args))|]
 
 list ∷ [Q Type] → Q Type
-list [] = [t|'[]|]
-list (x : xs) = [t|'RuleArg $x ': $(list xs)|]
+list = foldr (\x xs → [t|'RuleArg $x ': $xs|]) [t|'[]|]
