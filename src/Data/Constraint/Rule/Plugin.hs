@@ -713,7 +713,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
                     castExpr =
                       mkCast
                         (ctEvExpr (ctEvidence ct))
-                        (mkSubCo (liftType (mkCoVarCo coVar) lhs' rhs' source))
+                        (mkSubCo (liftType (mkCoVarCo coVar) lhs' source))
                 rewrittenExpr ← caseDictExpr ruleExpr \dict →
                   Case (selExpr `mkApps` [Var dict]) coVar target [Alt DEFAULT [] castExpr]
                 ev ← newGiven evBinds (ctLoc ct) target rewrittenExpr
@@ -781,14 +781,13 @@ caseDictExpr dictExpr body = do
     )
 
 replaceType ∷ Type → Type → Type → Type
-replaceType lhs rhs ty
-  | eqType lhs ty = rhs
-  | Just (tc, tys) ← splitTyConApp_maybe ty =
-      let tvs = tyConTyVars tc
-          tys' = map (replaceType lhs rhs) tys
-       in mkTyConApp tc (fixKinds tvs tys' typeKind)
-  | Just (f, x) ← splitAppTy_maybe ty = mkAppTy (replaceType lhs rhs f) (replaceType lhs rhs x)
-  | otherwise = ty
+replaceType lhs rhs =
+  rewriteType
+    (eqType lhs)
+    rhs
+    id
+    (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys typeKind))
+    mkAppTy
 
 -- | The superclass selector that extracts the nominal equality witness from a
 -- rule’s dictionary, instantiated at the rule’s equality types, alongside the
@@ -809,15 +808,23 @@ mkSel sel tys =
 
 -- | Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
 -- mirroring 'replaceType': the result witnesses @ty ~# replaceType lhs rhs ty@.
-liftType ∷ Coercion → Type → Type → Type → Coercion
-liftType co lhs rhs ty
-  | eqType lhs ty = co
-  | Just (tc, tys) ← splitTyConApp_maybe ty =
-      let tvs = tyConTyVars tc
-          coes = map (liftType co lhs rhs) tys
-       in mkTyConAppCo Nominal tc (fixKinds tvs coes mkKindCo)
-  | Just (f, x) ← splitAppTy_maybe ty = mkAppCo (liftType co lhs rhs f) (liftType co lhs rhs x)
-  | otherwise = mkNomReflCo ty
+liftType ∷ Coercion → Type → Type → Coercion
+liftType co lhs =
+  rewriteType
+    (eqType lhs)
+    co
+    mkNomReflCo
+    (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes mkKindCo))
+    mkAppCo
+
+rewriteType ∷ ∀ a. (Type → Bool) → a → (Type → a) → (TyCon → [a] → a) → (a → a → a) → Type → a
+rewriteType isTarget hit miss con app = go
+ where
+  go ty
+    | isTarget ty = hit
+    | Just (tc, tys) ← splitTyConApp_maybe ty = con tc (map go tys)
+    | Just (f, x) ← splitAppTy_maybe ty = app (go f) (go x)
+    | otherwise = miss ty
 
 -- | Fix kind arguments within a tycon’s binders while leaving any extra
 -- arguments (from an over-applied type family, say) untouched. A kind argument
@@ -827,13 +834,13 @@ liftType co lhs rhs ty
 -- dependents: a partially applied constructor omits its trailing arguments, and
 -- a kind argument whose dependent is absent cannot have changed.
 fixKinds ∷ [TyVar] → [a] → (a → a) → [a]
-fixKinds tvs xs kindOf = zipWith f [0 ..] prefix ++ rest
+fixKinds tvs xs kindOf = zipWith3 f [0 ..] tvs prefix ++ rest
  where
   (prefix, rest) = splitAt (length tvs) xs
-  f i x =
+  f i tvi x =
     maybe x (kindOf . (xs !!) . fst) $
       find
-        (\(j, tvj) → j /= i && eqType (varType tvj) (mkTyVarTy (tvs !! i)))
+        (\(j, tvj) → j /= i && eqType (varType tvj) (mkTyVarTy tvi))
         (zip [0 ..] (take (length xs) tvs))
 
 typeArgs ∷ Subst → [Var] → Maybe [Type]
