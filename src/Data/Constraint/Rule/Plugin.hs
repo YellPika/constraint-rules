@@ -126,23 +126,6 @@ addWarningMessageAt ∷ Messages ⇒ SrcSpan → SDoc → TcPluginM ()
 addWarningMessageAt spn doc =
   tcPluginIO (modifyIORef' ?messages (second ((spn, doc) :)))
 
-reportMessages ∷ Messages ⇒ TcPluginM ()
-reportMessages = do
-  flags ← unsafeTcPluginTcM getDynFlags
-  let undup = foldr insert []
-      atStart (srcSpanStart → RealSrcLoc loc _) =
-        srcLocLine loc == 1 && srcLocCol loc == 1
-      atStart _ = False
-      insert msg@(loc, doc) msgs =
-        case break ((== showSDoc flags doc) . showSDoc flags . snd) msgs of
-          (before, msg'@(loc', _) : after)
-            | not (atStart loc || atStart loc' || loc == loc') → before ++ msg : msg' : after
-            | otherwise → before ++ msg : after
-          _ → msgs ++ [msg]
-  (errs, warns) ← tcPluginIO (readIORef ?messages)
-  traverse_ (uncurry pluginErrorAt) (undup errs)
-  traverse_ (uncurry pluginWarnAt) (undup warns)
-
 type TraceKeys = (?traceKeys ∷ [(FastString, SrcSpan)])
 
 trace ∷ ∀ key. (KnownSymbol key, Messages, TraceKey key, TraceKeys) ⇒ SDoc → TcPluginM ()
@@ -156,9 +139,6 @@ data EquivInst
   = EApp EquivClass EquivClass
   | ETyCon TyCon [EquivClass]
   | EAtomic Type
-
-repr ∷ EquivClass → Type
-repr = fst . head . flatten
 
 flatten ∷ EquivClass → NonEmpty (Type, Coercion)
 flatten (EquivClass reps _) =
@@ -192,20 +172,21 @@ matchEquiv rec (EquivClass ty' _) ty = asum (fmap go ty')
   go (EAtomic t, coe) | eqType t ty = pure coe
   go _ = empty
 
-sing ∷ Type → EquivClass
-sing ty = EquivClass ((ty', mkNomReflCo ty) :| []) (sing (typeKind ty))
- where
-  ty'
-    | Just (t, u) ← splitAppTy_maybe ty = EApp (sing t) (sing u)
-    | Just (c, ts) ← splitTyConApp_maybe ty = ETyCon c (map sing ts)
-    | otherwise = EAtomic ty
-
 equivClass ∷ Equalities ⇒ Type → EquivClass
 equivClass = go ?equalities
  where
   go [] t = sing t
   go (eq@(coercionKind → Pair lhs rhs) : eqs) t =
     close eq (go eqs lhs) (go eqs rhs) (go eqs t)
+
+  repr = fst . head . flatten
+
+  sing ty = EquivClass ((ty', mkNomReflCo ty) :| []) (sing (typeKind ty))
+   where
+    ty'
+      | Just (t, u) ← splitAppTy_maybe ty = EApp (sing t) (sing u)
+      | Just (c, ts) ← splitTyConApp_maybe ty = ETyCon c (map sing ts)
+      | otherwise = EAtomic ty
 
   close co lhs@(EquivClass lhs' _) rhs@(EquivClass rhs' _) = merge
    where
@@ -411,6 +392,16 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
     spn' = nameSrcSpan name'
   ruleSpan Nothing loc _ = pure (srcSpanOf loc)
 
+  lookupVar nm = do
+    local ← unsafeTcPluginTcM (tcLookupLcl_maybe nm)
+    case local of
+      Just ATcId{..} → pure (Just tct_id)
+      _ → do
+        global ← unsafeTcPluginTcM (tcLookupImported_maybe nm)
+        case global of
+          Succeeded (AnId x) → pure (Just x)
+          _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr nm)
+
 -- | Malformed default rules must not break modules that merely import them.
 reportRuleError ∷ Messages ⇒ Maybe GlobalRdrElt → SrcSpan → SDoc → MaybeT TcPluginM a
 reportRuleError ruleElt spn doc = do
@@ -503,17 +494,6 @@ checkArgs spn σ t (var : vars) (arg : args) =
       )
         *> empty
 
-lookupVar ∷ (Messages, TraceKeys) ⇒ Name → TcPluginM (Maybe Var)
-lookupVar name = do
-  local ← unsafeTcPluginTcM (tcLookupLcl_maybe name)
-  case local of
-    Just ATcId{..} → pure (Just tct_id)
-    _ → do
-      global ← unsafeTcPluginTcM (tcLookupImported_maybe name)
-      case global of
-        Succeeded (AnId x) → pure (Just x)
-        _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
-
 lookupName ∷ Messages ⇒ SrcSpan → FastString → FastString → TcPluginM (Maybe Name)
 lookupName spn mdName occ = do
   result ← findImportedModule (mkModuleNameFS mdName) NoPkgQual
@@ -538,11 +518,27 @@ plugin =
                       <*> tcPluginIO (newIORef ([], []))
                 , tcPluginSolve = solve
                 , tcPluginRewrite = const emptyUFM
-                , tcPluginStop = \(_, _, msgs) → let ?messages = msgs in reportMessages
+                , tcPluginStop = \(_, _, msgs) → reportMessages msgs
                 }
           )
     , pluginRecompile = purePlugin
     }
+ where
+  reportMessages ref = do
+    flags ← unsafeTcPluginTcM getDynFlags
+    let undup = foldr insert []
+        atStart (srcSpanStart → RealSrcLoc loc _) =
+          srcLocLine loc == 1 && srcLocCol loc == 1
+        atStart _ = False
+        insert msg@(loc, doc) msgs =
+          case break ((== showSDoc flags doc) . showSDoc flags . snd) msgs of
+            (before, msg'@(loc', _) : after)
+              | not (atStart loc || atStart loc' || loc == loc') → before ++ msg : msg' : after
+              | otherwise → before ++ msg : after
+            _ → msgs ++ [msg]
+    (errs, warns) ← tcPluginIO (readIORef ref)
+    traverse_ (uncurry pluginErrorAt) (undup errs)
+    traverse_ (uncurry pluginWarnAt) (undup warns)
 
 solve ∷ (Dict Definitions, IORef [Type], IORef ([(SrcSpan, SDoc)], [(SrcSpan, SDoc)])) → EvBindsVar → [Ct] → [Ct] → TcPluginM TcPluginSolveResult
 solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
