@@ -68,19 +68,19 @@ type NoDeriv = Ignore 'Deriv
 type NoSimpl = Ignore 'Simpl
 
 withIntro ∷ Proxy a → (Intro a ⇒ r) → r
-withIntro _ x = x
+withIntro _ = id
 
 withDeriv ∷ Proxy a → (Deriv a ⇒ r) → r
-withDeriv _ x = x
+withDeriv _ = id
 
 withSimpl ∷ Proxy a → (Simpl a ⇒ r) → r
-withSimpl _ x = x
+withSimpl _ = id
 
 ignoreIntro ∷ Proxy a → (NoIntro a ⇒ r) → r
-ignoreIntro _ x = x
+ignoreIntro _ = id
 
 ignoreDeriv ∷ Proxy a → (NoDeriv a ⇒ r) → r
-ignoreDeriv _ x = x
+ignoreDeriv _ = id
 
 ignoreSimpl ∷ Proxy a → (NoSimpl a ⇒ r) → r
-ignoreSimpl _ x = x
+ignoreSimpl _ = id
