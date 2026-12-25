@@ -15,13 +15,11 @@ import GHC.Core.Class as GHC
 import GHC.Core.FamInstEnv as GHC
 import GHC.Core.Predicate as GHC
 import GHC.Core.Reduction as GHC
-import GHC.Core.TyCo.Compare as GHC
 import GHC.Data.Maybe as GHC
 import GHC.Data.Pair as GHC
 import qualified GHC.Data.Strict as GHC.Strict
 import GHC.Iface.Load as GHC
 import GHC.Plugins as GHC hiding (
-  DefaultingPlugin,
   Failed,
   Messages,
   Rule,
@@ -34,7 +32,6 @@ import GHC.Plugins as GHC hiding (
   msg,
  )
 import GHC.Rename.Env as GHC
-import GHC.Rename.Utils as GHC
 import GHC.Tc.Errors.Types as GHC
 import GHC.Tc.Instance.Family as GHC
 import GHC.Tc.Plugin as GHC
