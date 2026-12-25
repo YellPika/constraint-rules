@@ -77,13 +77,13 @@ ifNat = case isBool @b of
 {-# ANN cmpNat Intro #-}
 cmpNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownOrdering (CmpNat m n))
 cmpNat = case compare (natVal @m Proxy) (natVal @n Proxy) of
-  LT → unsafeCoerce (Dict ∷ Dict (KnownOrdering 'LT))
-  EQ → unsafeCoerce (Dict ∷ Dict (KnownOrdering 'EQ))
-  GT → unsafeCoerce (Dict ∷ Dict (KnownOrdering 'GT))
+  LT → unsafeCoerce (evidence IsLT)
+  EQ → unsafeCoerce (evidence IsEQ)
+  GT → unsafeCoerce (evidence IsGT)
 
 {-# ANN equalNat Intro #-}
 equalNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownBool (m == n))
 equalNat =
   if natVal @m Proxy == natVal @n Proxy
-    then unsafeCoerce (Dict ∷ Dict (KnownBool 'True))
-    else unsafeCoerce (Dict ∷ Dict (KnownBool 'False))
+    then unsafeCoerce (evidence IsTrue)
+    else unsafeCoerce (evidence IsFalse)
