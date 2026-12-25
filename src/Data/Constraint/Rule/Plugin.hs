@@ -32,7 +32,7 @@ import Data.Either (partitionEithers)
 import Data.Foldable (traverse_)
 import qualified Data.Functor as Functor
 import Data.IORef
-import Data.List (findIndex, nub, sort, sortOn)
+import Data.List (find, findIndex, nub, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), head, toList)
 import Data.Proxy
 import GHC.Definitions.TH
@@ -624,7 +624,7 @@ applyRules evBinds givens wanteds = go
 -- | The givens as goals to match rule premises against, each paired with the
 -- evidence it carries.
 givenGoals ∷ Equalities ⇒ [Ct] → [(EquivClass, CtEvidence)]
-givenGoals = map (\ct → (equivClass (ctPred ct), ctEvidence ct))
+givenGoals = map ((,) <$> equivClass . ctPred <*> ctEvidence)
 
 -- | Cast evidence along the coercion its goal was reached by.
 castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
@@ -738,10 +738,8 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
     [ (False,) do
         let σ = castedSubst lhsState
             premises = map (substTyAddInScope σ) ruleCts
-            failedPremises =
-              case filter (not . entailed) premises of
-                [] → premises
-                ps → ps
+            ps = filter (not . entailed) premises
+            failedPremises = if null ps then premises else ps
             entailed p = any (\(ec, _) → not (null (runStateT (match p ec) lhsState))) (givenGoals givens)
         addWarningMessageAt (ctSpan ct) $
           hang
@@ -832,14 +830,11 @@ fixKinds ∷ [TyVar] → [a] → (a → a) → [a]
 fixKinds tvs xs kindOf = zipWith f [0 ..] prefix ++ rest
  where
   (prefix, rest) = splitAt (length tvs) xs
-  zipped = zip [0 ..] (take (length xs) tvs)
-  f i x = case [ j
-               | (j, tvj) ← zipped
-               , j /= i
-               , eqType (varType tvj) (mkTyVarTy (tvs !! i))
-               ] of
-    j : _ → kindOf (xs !! j)
-    [] → x
+  f i x =
+    maybe x (kindOf . (xs !!) . fst) $
+      find
+        (\(j, tvj) → j /= i && eqType (varType tvj) (mkTyVarTy (tvs !! i)))
+        (zip [0 ..] (take (length xs) tvs))
 
 typeArgs ∷ Subst → [Var] → Maybe [Type]
 typeArgs = traverse . lookupTyVar
@@ -866,7 +861,7 @@ children t =
 
 emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → [Ct] → TcPluginM TcPluginSolveResult
 emitGivens evBinds loc givens [] =
-  pluginOk [] . map mkNonCanonical <$> traverse (\e → newGiven evBinds loc (exprType e) e) givens
+  pluginOk [] . map mkNonCanonical <$> traverse (newGiven evBinds loc <$> exprType <*> id) givens
 emitGivens _ loc givens wanteds = do
   let remap (EqPrimTy tys) = HEqTy tys
       remap t = t
