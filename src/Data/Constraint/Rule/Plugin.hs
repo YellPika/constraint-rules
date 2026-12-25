@@ -130,20 +130,15 @@ reportMessages ∷ Messages ⇒ TcPluginM ()
 reportMessages = do
   flags ← unsafeTcPluginTcM getDynFlags
   let undup = foldr insert []
-
       atStart (srcSpanStart → RealSrcLoc loc _) =
         srcLocLine loc == 1 && srcLocCol loc == 1
       atStart _ = False
-
-      pick msg@(loc, _) msg'@(loc', _)
-        | atStart loc || atStart loc' || loc == loc' = [msg]
-        | otherwise = [msg, msg']
-
-      insert msg [] = [msg]
-      insert msg@(_, doc) (msg'@(spn', doc') : msgs)
-        | showSDoc flags doc == showSDoc flags doc' = pick msg msg' ++ msgs
-        | otherwise = (spn', doc') : insert msg msgs
-
+      insert msg@(loc, doc) msgs =
+        case break ((== showSDoc flags doc) . showSDoc flags . snd) msgs of
+          (before, msg'@(loc', _) : after)
+            | not (atStart loc || atStart loc' || loc == loc') → before ++ msg : msg' : after
+            | otherwise → before ++ msg : after
+          _ → msgs ++ [msg]
   (errs, warns) ← tcPluginIO (readIORef ?messages)
   traverse_ (uncurry pluginErrorAt) (undup errs)
   traverse_ (uncurry pluginWarnAt) (undup warns)
