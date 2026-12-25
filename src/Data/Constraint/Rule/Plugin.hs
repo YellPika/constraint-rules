@@ -418,21 +418,21 @@ ruleSpan (Just _) _ name
 ruleSpan Nothing loc _ = pure (srcSpanOf loc)
 
 -- | Malformed default rules must not break modules that merely import them.
-addRuleDiagnostic ∷ Messages ⇒ Maybe GlobalRdrElt → SrcSpan → SDoc → TcPluginM ()
-addRuleDiagnostic ruleElt spn doc = case ruleElt of
-  Just _ → do
-    (gblEnv, _) ← getEnvs
-    addWarningMessageAt spn $
-      doc $$ (text "Ignoring this default rule while compiling" <+> ppr (tcg_mod gblEnv))
-  Nothing → addErrorMessageAt spn doc
+reportRuleError ∷ Messages ⇒ Maybe GlobalRdrElt → SrcSpan → SDoc → MaybeT TcPluginM a
+reportRuleError ruleElt spn doc = do
+  lift $ case ruleElt of
+    Just _ → do
+      (gblEnv, _) ← getEnvs
+      addWarningMessageAt spn $
+        doc $$ (text "Ignoring this default rule while compiling" <+> ppr (tcg_mod gblEnv))
+    Nothing → addErrorMessageAt spn doc
+  empty
 
 parseRuleType ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → Type → MaybeT TcPluginM ([Var], [Type], Type)
 parseRuleType _ _ _ (tcSplitForAllTyVars → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
 parseRuleType ruleElt spn name t =
-  ( lift . addRuleDiagnostic ruleElt spn $
-      hang "Malformatted Use constraint:" 4 (ppr name <+> "∷" <+> ppr t)
-  )
-    *> empty
+  reportRuleError ruleElt spn $
+    hang "Malformatted Use constraint:" 4 (ppr name <+> "∷" <+> ppr t)
 
 parseRuleGoal ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → RuleUsage → Type → MaybeT TcPluginM RuleGoal
 -- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
@@ -451,10 +451,8 @@ parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
 parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal ruleElt spn name kind goal =
-  ( lift . addRuleDiagnostic ruleElt spn $
-      hang ("Rule" <+> quotes (ppr name) <+> "has invalid" <+> ppr kind <+> "goal:") 4 (ppr goal)
-  )
-    *> empty
+  reportRuleError ruleElt spn $
+    hang ("Rule" <+> quotes (ppr name) <+> "has invalid" <+> ppr kind <+> "goal:") 4 (ppr goal)
 
 -- | Canonicalizes a type with 'normaliseType', provided a bounded structural
 -- traversal first establishes that reducing its type family applications
@@ -490,11 +488,9 @@ checkRuleVars ruleElt spn name _ vars cts goal = do
       filter
         (`notElem` tyCoVarsOfTypesList ((case goal of SimplGoal lhs _ → lhs : cts; _ → cts) ++ map varType vars))
         vars
-  unless (null missing) $
-    ( lift . addRuleDiagnostic ruleElt spn $
-        hang ("Rule" <+> quotes (ppr name) <+> "has type variables that cannot be inferred by matching the rule:") 4 (ppr missing)
-    )
-      *> empty
+  unless (null missing)
+    $ reportRuleError ruleElt spn
+    $ hang ("Rule" <+> quotes (ppr name) <+> "has type variables that cannot be inferred by matching the rule:") 4 (ppr missing)
 
 checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → [Var] → [Type] → MaybeT TcPluginM ()
 checkArgs _ _ _ _ [] = pure ()
