@@ -66,11 +66,8 @@ ruleExp ∷ Name → Q Exp
 ruleExp name = [e|Proxy @($(ref name))|]
 
 specType ∷ Name → [Q Type] → Q Type
-specType name args = [t|'RuleSpec $(rule name) $(list (reverse args))|]
+specType name args =
+  [t|'RuleSpec $(rule name) $(foldl (\xs x → [t|'RuleArg $x ': $xs|]) [t|'[]|] args)|]
 
 specExp ∷ Name → [Q Type] → Q Exp
 specExp name args = [e|Proxy @($(specType name args))|]
-
-list ∷ [Q Type] → Q Type
-list [] = [t|'[]|]
-list (x : xs) = [t|'RuleArg $x ': $(list xs)|]

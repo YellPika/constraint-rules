@@ -29,23 +29,7 @@ import Data.Constraint.Nat
 import Data.Constraint.Rule
 -- The rules below are the plugin-facing wrappers of the same-named lemmas, so
 -- keep those lemmas reachable only through the qualified alias.
-import Data.Constraint.Symbol hiding (
-  appendSymbol,
-  drop0,
-  dropDrop,
-  dropEmpty,
-  dropLength,
-  dropSymbol,
-  lengthDrop,
-  lengthSymbol,
-  lengthTake,
-  take0,
-  takeAppendDrop,
-  takeEmpty,
-  takeLength,
-  takeSymbol,
-  takeTake,
- )
+import Data.Constraint.Symbol (Drop, Length, Take, type (++))
 import qualified Data.Constraint.Symbol as Symbol
 import GHC.TypeLits
 

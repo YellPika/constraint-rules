@@ -23,5 +23,5 @@
   "runArgs": [
     "--memory=2g"
   ],
-  "postCreateCommand": "mkdir -p \"$HOME/.config/gh\" && sudo chown -R vscode:vscode \"$HOME/.config/gh\" && export PATH=\"$HOME/.local/bin:$PATH\" && ghcup config add-release-channel 3rdparty && ghcup install hlint && ghcup install fourmolu"
+  "postCreateCommand": "export PATH=\"$HOME/.local/bin:$PATH\" && ghcup config add-release-channel 3rdparty && ghcup install hlint && ghcup install fourmolu"
 }

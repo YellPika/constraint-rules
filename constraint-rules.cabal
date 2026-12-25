@@ -55,12 +55,7 @@ library
     Data.Constraint.Rule.Trace
 
   other-modules:
-    Data.Constraint.Rule.Plugin.Cache
-    Data.Constraint.Rule.Plugin.Definitions
-    Data.Constraint.Rule.Plugin.Equiv
-    Data.Constraint.Rule.Plugin.Message
     Data.Constraint.Rule.Plugin.Prelude
-    Data.Constraint.Rule.Plugin.Rule
 
   -- other-extensions:
   build-depends:
