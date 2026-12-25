@@ -200,39 +200,36 @@ sing ty = EquivClass ((ty', mkNomReflCo ty) :| []) (sing (typeKind ty))
     | Just (c, ts) ← splitTyConApp_maybe ty = ETyCon c (map sing ts)
     | otherwise = EAtomic ty
 
-close ∷ Coercion → EquivClass → EquivClass → EquivClass → EquivClass
-close co lhs@(EquivClass lhs' _) rhs@(EquivClass rhs' _) = go
- where
-  go ∷ EquivClass → EquivClass
-  go c@(EquivClass (t :| ts) k) =
-    EquivClass
-      (first goInst t :| map (first goInst) (ts ++ lhs'' ++ rhs''))
-      (go k)
-   where
-    clhs = c `containsCo` repr lhs
-    crhs = c `containsCo` repr rhs
-    lhs''
-      | Just co' ← crhs
-      , Nothing ← clhs =
-          map (fmap (mkTransCo (mkTransCo co' (mkSymCo co)))) (toList lhs')
-      | otherwise = []
-    rhs''
-      | Just co' ← clhs
-      , Nothing ← crhs =
-          map (fmap (mkTransCo (mkTransCo co' co))) (toList rhs')
-      | otherwise = []
-
-  goInst ∷ EquivInst → EquivInst
-  goInst (EApp t u) = EApp (go t) (go u)
-  goInst (ETyCon c ts) = ETyCon c (map go ts)
-  goInst (EAtomic t) = EAtomic t
-
 equivClass ∷ Equalities ⇒ Type → EquivClass
 equivClass = go ?equalities
  where
   go [] t = sing t
   go (eq@(coercionKind → Pair lhs rhs) : eqs) t =
     close eq (go eqs lhs) (go eqs rhs) (go eqs t)
+
+  close co lhs@(EquivClass lhs' _) rhs@(EquivClass rhs' _) = merge
+   where
+    merge c@(EquivClass (t :| ts) k) =
+      EquivClass
+        (first mergeInst t :| map (first mergeInst) (ts ++ lhs'' ++ rhs''))
+        (merge k)
+     where
+      clhs = c `containsCo` repr lhs
+      crhs = c `containsCo` repr rhs
+      lhs''
+        | Just co' ← crhs
+        , Nothing ← clhs =
+            map (fmap (mkTransCo (mkTransCo co' (mkSymCo co)))) (toList lhs')
+        | otherwise = []
+      rhs''
+        | Just co' ← clhs
+        , Nothing ← crhs =
+            map (fmap (mkTransCo (mkTransCo co' co))) (toList rhs')
+        | otherwise = []
+
+    mergeInst (EApp t u) = EApp (merge t) (merge u)
+    mergeInst (ETyCon c ts) = ETyCon c (map merge ts)
+    mergeInst (EAtomic t) = EAtomic t
 
 -- | Matching threads both the substitution and the kind coercion each rule
 -- variable was instantiated along. The substitution stores the goal's raw type
