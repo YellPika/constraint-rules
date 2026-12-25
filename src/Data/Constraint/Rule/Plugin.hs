@@ -279,11 +279,10 @@ matchAny (template : templates) goals = do
   ((goal, x), goals') ← lift (select goals)
   coe ← match template goal
   ((x, coe) :) <$> matchAny templates goals'
-
-select ∷ [a] → [(a, [a])]
-select [] = []
-select (x : xs) =
-  (x, xs) : (second (x :) <$> select xs)
+ where
+  select [] = []
+  select (x : xs) =
+    (x, xs) : (second (x :) <$> select xs)
 
 data Rule = Rule
   { ruleDef ∷ Var
@@ -401,17 +400,16 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
   ruleGoal ← parseRuleGoal ruleElt spn name kind goalTy
   checkRuleVars ruleElt spn name kind ruleVars ruleCts ruleGoal
   pure Rule{ruleArgs = emptySubst, ..}
-
--- | Uses the definition site for imported default rules, falling back to the
--- current source location when that span is unavailable (for example, for
--- rules from external packages). Explicit rule requests use the request site.
-ruleSpan ∷ Maybe GlobalRdrElt → CtLoc → Name → TcPluginM SrcSpan
-ruleSpan (Just _) _ name
-  | isGoodSrcSpan spn = pure spn
-  | otherwise = unsafeTcPluginTcM getSrcSpanM
  where
-  spn = nameSrcSpan name
-ruleSpan Nothing loc _ = pure (srcSpanOf loc)
+  -- Uses the definition site for imported default rules, falling back to the
+  -- current source location when that span is unavailable (for example, for
+  -- rules from external packages). Explicit rule requests use the request site.
+  ruleSpan (Just _) _ name'
+    | isGoodSrcSpan spn' = pure spn'
+    | otherwise = unsafeTcPluginTcM getSrcSpanM
+   where
+    spn' = nameSrcSpan name'
+  ruleSpan Nothing loc _ = pure (srcSpanOf loc)
 
 -- | Malformed default rules must not break modules that merely import them.
 reportRuleError ∷ Messages ⇒ Maybe GlobalRdrElt → SrcSpan → SDoc → MaybeT TcPluginM a
@@ -443,35 +441,33 @@ parseRuleGoal _ _ _ Intro ct = do
   case boundedNormalise env ct of
     Just (Reduction co ct') → pure (IntroGoal ct' co)
     Nothing → empty
+ where
+  -- Canonicalizes a type with 'normaliseType', provided a bounded structural
+  -- traversal first establishes that reducing its type family applications
+  -- terminates within the budget.
+  boundedNormalise env ty = normaliseType env Nominal ty <$ checkNormalises env (1000 ∷ Int) ty
+
+  -- Checks that all type family applications reachable from a type reduce
+  -- within the given number of steps, returning the remaining budget.
+  checkNormalises env budget ty
+    | budget < 0 = Nothing
+    | Just ty' ← coreView ty = checkNormalises env budget ty'
+    | Just (tc, tys) ← splitTyConApp_maybe ty = do
+        budget' ← foldlM (checkNormalises env) budget tys
+        case reduceTyFamApp_maybe env Nominal tc tys of
+          Just (Reduction _ ty') → checkNormalises env (budget' - 1) ty'
+          Nothing → pure budget'
+    | Just (f, x) ← splitAppTy_maybe ty = foldlM (checkNormalises env) budget [f, x]
+    | Just (_, mult, arg, res) ← splitFunTy_maybe ty = foldlM (checkNormalises env) budget [mult, arg, res]
+    | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM (checkNormalises env) budget [varType tv, body]
+    | Just (ty', _) ← splitCastTy_maybe ty = checkNormalises env budget ty'
+    | otherwise = pure budget
 parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
 parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal ruleElt spn name kind goal =
   reportRuleError ruleElt spn $
     hang ("Rule" <+> quotes (ppr name) <+> "has invalid" <+> ppr kind <+> "goal:") 4 (ppr goal)
-
--- | Canonicalizes a type with 'normaliseType', provided a bounded structural
--- traversal first establishes that reducing its type family applications
--- terminates within the budget.
-boundedNormalise ∷ FamInstEnvs → Type → Maybe Reduction
-boundedNormalise env ct = normaliseType env Nominal ct <$ checkNormalises env 1000 ct
-
--- | Checks that all type family applications reachable from a type reduce
--- within the given number of steps, returning the remaining budget.
-checkNormalises ∷ FamInstEnvs → Int → Type → Maybe Int
-checkNormalises env budget ty
-  | budget < 0 = Nothing
-  | Just ty' ← coreView ty = checkNormalises env budget ty'
-  | Just (tc, tys) ← splitTyConApp_maybe ty = do
-      budget' ← foldlM (checkNormalises env) budget tys
-      case reduceTyFamApp_maybe env Nominal tc tys of
-        Just (Reduction _ ty') → checkNormalises env (budget' - 1) ty'
-        Nothing → pure budget'
-  | Just (f, x) ← splitAppTy_maybe ty = foldlM (checkNormalises env) budget [f, x]
-  | Just (_, mult, arg, res) ← splitFunTy_maybe ty = foldlM (checkNormalises env) budget [mult, arg, res]
-  | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM (checkNormalises env) budget [varType tv, body]
-  | Just (ty', _) ← splitCastTy_maybe ty = checkNormalises env budget ty'
-  | otherwise = pure budget
 
 -- | Ensures that every quantified variable of a derivation or simplification
 -- rule can be determined by matching the rule.
@@ -637,6 +633,16 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
         -- family, and 'mkTransCo' then drops it, leaving the old cast.
         pure (pluginOk [(EvExpr (mkCast openEv (mkSubCo (mkTransCo (substCo σ' goalCo) (mkSymCo coe)))), ct)] (map mkNonCanonical evs))
     )
+ where
+  instantiate σ vars = do
+    (σ', ts) ← foldM step (σ, []) vars
+    pure (σ', reverse ts)
+   where
+    step (σ', acc) x
+      | Just t ← lookupTyVar σ' x = pure (σ', t : acc)
+      | otherwise = do
+          t ← mkTyVarTy <$> newFlexiTyVar (substTyAddInScope σ' (varType x))
+          pure (extendTvSubstAndInScope σ' x t, t : acc)
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   guard (not (null wanteds))
   (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) (MatchState ruleArgs [])
@@ -731,6 +737,70 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
     , eqType child (ctPred ct)
     , null (premiseMatches lhsState)
     ]
+
+  replaceType l r =
+    rewriteType
+      (eqType l)
+      r
+      id
+      (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys typeKind))
+      mkAppTy
+
+  -- The superclass selector that extracts the nominal equality witness from a
+  -- rule’s dictionary, instantiated at the rule’s equality types, alongside the
+  -- type of that witness. Supports both @(~)@ and @(~~)@ rule goals.
+  ruleWitness goal l r = case goal of
+    HEqTy _ → Just (mkSel (classSCSelId heqClass 0) [typeKind l, typeKind r, l, r])
+    EqTy _ → Just (mkSel (classSCSelId eqClass 0) [typeKind l, l, r])
+    _ → Nothing
+   where
+    -- Instantiate a selector at the given types, returning it alongside the
+    -- type of the witness it computes.
+    mkSel sel tys =
+      (\selExpr → (selExpr, snd (tcSplitPhiTy (exprType selExpr)))) (Var sel `mkTyApps` tys)
+
+  -- Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
+  -- mirroring 'replaceType': the result witnesses @ty ~# replaceType lhs rhs ty@.
+  liftType co l =
+    rewriteType
+      (eqType l)
+      co
+      mkNomReflCo
+      (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes mkKindCo))
+      mkAppCo
+
+  rewriteType isTarget hit miss con app = go
+   where
+    go ty
+      | isTarget ty = hit
+      | Just (tc, tys) ← splitTyConApp_maybe ty = con tc (map go tys)
+      | Just (f, x) ← splitAppTy_maybe ty = app (go f) (go x)
+      | otherwise = miss ty
+
+  -- Fix kind arguments within a tycon’s binders while leaving any extra
+  -- arguments (from an over-applied type family, say) untouched. A kind argument
+  -- must follow the kind of the arguments it describes, so @kindOf@ recomputes
+  -- it from the argument that depends on it; arguments with no dependent keep
+  -- the value they were computed with. Only arguments present in @xs@ count as
+  -- dependents: a partially applied constructor omits its trailing arguments, and
+  -- a kind argument whose dependent is absent cannot have changed.
+  fixKinds tvs xs kindOf = zipWith3 f [0 ..] tvs prefix ++ rest
+   where
+    (prefix, rest) = splitAt (length tvs) xs
+    f i tvi x =
+      maybe x (kindOf . (xs !!) . fst) $
+        find
+          (\(j, tvj) → j /= i && eqType (varType tvj) (mkTyVarTy tvi))
+          (zip [0 ..] (take (length xs) tvs))
+
+  children t =
+    t : case t of
+      (splitAppTy_maybe → Just (t₁, t₂)) → concatMap children [t₁, t₂]
+      (splitTyConApp_maybe → Just (_, ts)) → concatMap children ts
+      (splitFunTy_maybe → Just (_, _, t₁, t₂)) → concatMap children [t₁, t₂]
+      (splitCastTy_maybe → Just (t₁, _)) → children t₁
+      _ → []
+
 mkRuleExpr ∷ Var → [Type] → [EvExpr] → CoreExpr
 mkRuleExpr ruleDef args evs =
   Var ruleDef
@@ -758,90 +828,8 @@ caseDictExpr dictExpr body = do
         (body dict)
     )
 
-replaceType ∷ Type → Type → Type → Type
-replaceType lhs rhs =
-  rewriteType
-    (eqType lhs)
-    rhs
-    id
-    (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys typeKind))
-    mkAppTy
-
--- | The superclass selector that extracts the nominal equality witness from a
--- rule’s dictionary, instantiated at the rule’s equality types, alongside the
--- type of that witness. Supports both @(~)@ and @(~~)@ rule goals.
-ruleWitness ∷ Type → Type → Type → Maybe (CoreExpr, Type)
-ruleWitness (HEqTy _) lhs rhs =
-  Just (mkSel (classSCSelId heqClass 0) [typeKind lhs, typeKind rhs, lhs, rhs])
-ruleWitness (EqTy _) lhs rhs =
-  Just (mkSel (classSCSelId eqClass 0) [typeKind lhs, lhs, rhs])
-ruleWitness _ _ _ = Nothing
-
--- | Instantiate a selector at the given types, returning it alongside the
--- type of the witness it computes.
-mkSel ∷ Var → [Type] → (CoreExpr, Type)
-mkSel sel tys =
-  (\selExpr → (selExpr, snd (tcSplitPhiTy (exprType selExpr)))) (Var sel `mkTyApps` tys)
-
--- | Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
--- mirroring 'replaceType': the result witnesses @ty ~# replaceType lhs rhs ty@.
-liftType ∷ Coercion → Type → Type → Coercion
-liftType co lhs =
-  rewriteType
-    (eqType lhs)
-    co
-    mkNomReflCo
-    (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes mkKindCo))
-    mkAppCo
-
-rewriteType ∷ ∀ a. (Type → Bool) → a → (Type → a) → (TyCon → [a] → a) → (a → a → a) → Type → a
-rewriteType isTarget hit miss con app = go
- where
-  go ty
-    | isTarget ty = hit
-    | Just (tc, tys) ← splitTyConApp_maybe ty = con tc (map go tys)
-    | Just (f, x) ← splitAppTy_maybe ty = app (go f) (go x)
-    | otherwise = miss ty
-
--- | Fix kind arguments within a tycon’s binders while leaving any extra
--- arguments (from an over-applied type family, say) untouched. A kind argument
--- must follow the kind of the arguments it describes, so @kindOf@ recomputes
--- it from the argument that depends on it; arguments with no dependent keep
--- the value they were computed with. Only arguments present in @xs@ count as
--- dependents: a partially applied constructor omits its trailing arguments, and
--- a kind argument whose dependent is absent cannot have changed.
-fixKinds ∷ [TyVar] → [a] → (a → a) → [a]
-fixKinds tvs xs kindOf = zipWith3 f [0 ..] tvs prefix ++ rest
- where
-  (prefix, rest) = splitAt (length tvs) xs
-  f i tvi x =
-    maybe x (kindOf . (xs !!) . fst) $
-      find
-        (\(j, tvj) → j /= i && eqType (varType tvj) (mkTyVarTy tvi))
-        (zip [0 ..] (take (length xs) tvs))
-
 typeArgs ∷ Subst → [Var] → Maybe [Type]
 typeArgs = traverse . lookupTyVar
-
-instantiate ∷ Subst → [Var] → TcPluginM (Subst, [Type])
-instantiate σ vars = do
-  (σ', ts) ← foldM step (σ, []) vars
-  pure (σ', reverse ts)
- where
-  step (σ', acc) x
-    | Just t ← lookupTyVar σ' x = pure (σ', t : acc)
-    | otherwise = do
-        t ← mkTyVarTy <$> newFlexiTyVar (substTyAddInScope σ' (varType x))
-        pure (extendTvSubstAndInScope σ' x t, t : acc)
-
-children ∷ Type → [Type]
-children t =
-  t : case t of
-    (splitAppTy_maybe → Just (t₁, t₂)) → concatMap children [t₁, t₂]
-    (splitTyConApp_maybe → Just (_, ts)) → concatMap children ts
-    (splitFunTy_maybe → Just (_, _, t₁, t₂)) → concatMap children [t₁, t₂]
-    (splitCastTy_maybe → Just (t₁, _)) → children t₁
-    _ → []
 
 emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → [Ct] → TcPluginM TcPluginSolveResult
 emitGivens evBinds loc givens [] =
