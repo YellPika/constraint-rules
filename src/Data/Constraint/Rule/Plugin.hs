@@ -302,7 +302,7 @@ data Rule = Rule
 instance Outputable Rule where
   ppr Rule{..} =
     ppr ruleDef
-      <+> ppr (mapMaybe (\var → (,) var <$> lookupTyVar ruleArgs var) ruleVars)
+      <+> ppr [(var, t) | var ← ruleVars, Just t ← [lookupTyVar ruleArgs var]]
       <+> "∷"
       <+> "∀"
       <+> ppr ruleVars
@@ -727,7 +727,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
   failures =
     [ (False,) do
         let premises = map (substTyAddInScope (castedSubst lhsState)) ruleCts
-            ps = filter (\p → not (any (\(ec, _) → not (null (runStateT (match p ec) lhsState))) (givenGoals givens))) premises
+            ps = filter (\p → all (\(ec, _) → null (runStateT (match p ec) lhsState)) (givenGoals givens)) premises
         addWarningMessageAt (ctSpan ct) $
           hang
             (text "Rule" <+> quotes (ppr ruleDef) <+> text "could not discharge its premises:")
@@ -832,15 +832,15 @@ typeArgs ∷ Subst → [Var] → Maybe [Type]
 typeArgs = traverse . lookupTyVar
 
 instantiate ∷ Subst → [Var] → TcPluginM (Subst, [Type])
-instantiate σ = go σ []
+instantiate σ vars = do
+  (σ', ts) ← foldM step (σ, []) vars
+  pure (σ', reverse ts)
  where
-  go σ' acc [] = pure (σ', reverse acc)
-  go σ' acc (x : xs)
-    | Just t ← lookupTyVar σ' x = go σ' (t : acc) xs
+  step (σ', acc) x
+    | Just t ← lookupTyVar σ' x = pure (σ', t : acc)
     | otherwise = do
-        x' ← newFlexiTyVar (substTyAddInScope σ' (varType x))
-        let t = mkTyVarTy x'
-        go (extendTvSubstAndInScope σ' x t) (t : acc) xs
+        t ← mkTyVarTy <$> newFlexiTyVar (substTyAddInScope σ' (varType x))
+        pure (extendTvSubstAndInScope σ' x t, t : acc)
 
 children ∷ Type → [Type]
 children t =
