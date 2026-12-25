@@ -161,16 +161,15 @@ repr ∷ EquivClass → Type
 repr = fst . head . flatten
 
 flatten ∷ EquivClass → NonEmpty (Type, Coercion)
-flatten (EquivClass t _) =
-  t >>= \(t₀, coe₀) → second (mkTransCo coe₀) <$> flattenInst t₀
-
-flattenInst ∷ EquivInst → NonEmpty (Type, Coercion)
-flattenInst (EApp t u) = do
-  (t', coet) ← flatten t
-  bimap (mkAppTy t') (mkAppCo coet) <$> flatten u
-flattenInst (ETyCon c ts) =
-  bimap (mkTyConApp c) (mkTyConAppCo Nominal c) . Functor.unzip <$> traverse flatten ts
-flattenInst (EAtomic t) = (t, mkNomReflCo t) :| []
+flatten (EquivClass reps _) =
+  reps >>= \(t₀, coe₀) → second (mkTransCo coe₀) <$> go t₀
+ where
+  go (EApp t u) = do
+    (t', coet) ← flatten t
+    bimap (mkAppTy t') (mkAppCo coet) <$> flatten u
+  go (ETyCon c ts) =
+    bimap (mkTyConApp c) (mkTyConAppCo Nominal c) . Functor.unzip <$> traverse flatten ts
+  go (EAtomic t) = (t, mkNomReflCo t) :| []
 
 containsCo ∷ Alternative f ⇒ EquivClass → Type → f Coercion
 containsCo = matchEquiv containsCo
