@@ -596,9 +596,21 @@ applyRules evBinds givens wanteds = go
         traverse_ snd results
         trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
         go rules
-      apply : _ → do
+      oks@(_ : _) → do
         unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList (ruleElt rule)))
-        snd apply
+        combineResults <$> traverse snd oks
+
+-- | Merge the results of several successful applications of one rule into a
+-- single solve result, concatenating the constraints each solved and emitted.
+-- A rule can rewrite more than one given in a single pass (e.g. two distinct
+-- givens sharing one equality premise); keeping only the first application
+-- would leave the other givens unrevised. No result here is ever insoluble,
+-- so that field is simply reset.
+combineResults ∷ [TcPluginSolveResult] → TcPluginSolveResult
+combineResults [] = pluginOk [] []
+combineResults (r : rs) = case r of
+  TcPluginSolveResult _ solved new → case combineResults rs of
+    TcPluginSolveResult _ solved' new' → pluginOk (solved ++ solved') (new ++ new')
 
 -- | The givens as goals to match rule premises against, each paired with the
 -- evidence it carries.

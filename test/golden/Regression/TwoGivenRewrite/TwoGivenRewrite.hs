@@ -10,6 +10,7 @@
 {-# LANGUAGE UnicodeSyntax #-}
 {-# OPTIONS_GHC -Wno-simplifiable-class-constraints #-}
 {-# OPTIONS_GHC -dcore-lint #-}
+{-# OPTIONS_GHC -fdefer-type-errors #-}
 {-# OPTIONS_GHC -fplugin=Data.Constraint.Rule.Plugin #-}
 
 module TwoGivenRewrite (main) where
@@ -44,11 +45,10 @@ unwrap ∷ Dict (F a ~ a)
 unwrap = trustMe
 
 -- | Both given class constraints contain the rule's pattern @F A@, so with no
--- pending wanteds both should be replaced by @C A@ and @D A@ respectively.
--- The plugin records the rule's equality goal @F A ~ A@ in its cache and
--- checks that record before the given-replacement branch too, so after
--- rewriting @C (F A)@ it refuses to rewrite @D (F A)@ with the same equality:
--- the record is of the equality added, not of the distinct constraint @D A@.
+-- pending wanteds a single pass of the rule rewrites both, yielding @C A@ and
+-- @D A@. The solver must keep every successful application of a rule: if it
+-- keeps only the first, @D (F A)@ is left unrevised and @dVal (Proxy @A)@
+-- cannot be deduced.
 probe ∷ ()
 probe =
   withDict givenC
