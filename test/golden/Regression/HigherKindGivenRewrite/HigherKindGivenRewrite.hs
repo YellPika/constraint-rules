@@ -13,6 +13,7 @@
 {-# LANGUAGE UnicodeSyntax #-}
 {-# OPTIONS_GHC -Wno-simplifiable-class-constraints #-}
 {-# OPTIONS_GHC -dcore-lint #-}
+{-# OPTIONS_GHC -fdefer-type-errors #-}
 {-# OPTIONS_GHC -fplugin=Data.Constraint.Rule.Plugin #-}
 
 module HigherKindGivenRewrite (main) where

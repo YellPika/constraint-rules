@@ -35,6 +35,7 @@ import Data.IORef
 import Data.List (find, findIndex, nub, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), head, toList)
 import Data.Proxy
+import GHC.Core.TyCo.Rep (UnivCoProvenance (PluginProv))
 import GHC.Definitions.TH
 import GHC.TypeLits
 import Prelude hiding (head)
@@ -764,7 +765,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
       (eqType l)
       r
       id
-      (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys typeKind))
+      (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys typeKind (Just kindDom)))
       mkAppTy
 
   -- The superclass selector that extracts the nominal equality witness from a
@@ -787,7 +788,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
       (eqType l)
       co
       mkNomReflCo
-      (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes mkKindCo))
+      (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes kindCoOf Nothing))
       mkAppCo
 
   rewriteType isTarget hit miss con app = go
@@ -805,14 +806,29 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
   -- the value they were computed with. Only arguments present in @xs@ count as
   -- dependents: a partially applied constructor omits its trailing arguments, and
   -- a kind argument whose dependent is absent cannot have changed.
-  fixKinds tvs xs kindOf = zipWith3 f [0 ..] tvs prefix ++ rest
+  --
+  -- @proj@ post-processes the recomputed value, and is only needed on the type
+  -- side: @typeKind@ yields the whole kind (@k -> Type@), whose domain is the
+  -- kind argument, whereas @mkKindCo@ already yields the kind coercion itself.
+  -- Dependency *detection* is independent of @proj@, since a dependent’s kind is
+  -- the same question whichever side is asking.
+  fixKinds tvs xs kindOf proj = zipWith3 f [0 ..] tvs prefix ++ rest
    where
     (prefix, rest) = splitAt (length tvs) xs
     f i tvi x =
-      maybe x (kindOf . (xs !!) . fst) $
+      maybe x (recompute tvi) $
         find
-          (\(j, tvj) → j /= i && eqType (varType tvj) (mkTyVarTy tvi))
+          (\(j, tvj) → j /= i && kindDependsOn tvj (mkTyVarTy tvi))
           (zip [0 ..] (take (length xs) tvs))
+    recompute tvi (j, tvj)
+      | eqType (varType tvj) (mkTyVarTy tvi) = kindOf (xs !! j)
+      | Just p ← proj = p (kindOf (xs !! j))
+      | otherwise = kindOf (xs !! j)
+    kindDependsOn tvj kv =
+      eqType (varType tvj) kv
+        || case splitFunTy_maybe (varType tvj) of
+          Just (_, _, dom, _) → eqType dom kv
+          Nothing → False
 
   children t =
     t : case t of
@@ -821,6 +837,27 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
       (splitFunTy_maybe → Just (_, _, t₁, t₂)) → concatMap children [t₁, t₂]
       (splitCastTy_maybe → Just (t₁, _)) → children t₁
       _ → []
+
+-- | The domain of a function kind, or the kind itself if it is not a function
+-- kind. Used to recompute a kind argument whose dependent binder ranges over a
+-- function kind (e.g. @f ∷ k → Type@ fixes the kind argument to @k@).
+kindDom ∷ Type → Type
+kindDom ty = case splitFunTy_maybe ty of
+  Just (_, _, dom, _) → dom
+  Nothing → ty
+
+-- | Fabricate the coercion for a tycon's kind-argument slot. @dependent@ is the
+-- coercion standing in for the dependent argument; its ends' kinds are function
+-- kinds whose domains are the kind arguments on each side (@f ∷ k → Type@ pins
+-- @k@). Those domains are generally unequal, and no proof relates them, so the
+-- slot is filled with a plugin-provenance 'UnivCo' rather than a real equality.
+kindCoOf ∷ Coercion → Coercion
+kindCoOf dependent
+  | eqType lhsKindArg rhsKindArg = mkKindCo dependent
+  | otherwise = mkUnivCo (PluginProv "constraint-rules") Nominal lhsKindArg rhsKindArg
+ where
+  lhsKindArg = kindDom (typeKind (coercionLKind dependent))
+  rhsKindArg = kindDom (typeKind (coercionRKind dependent))
 
 mkRuleExpr ∷ Var → [Type] → [EvExpr] → CoreExpr
 mkRuleExpr ruleDef args evs =
