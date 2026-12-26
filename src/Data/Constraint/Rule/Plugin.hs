@@ -434,33 +434,35 @@ parseRuleGoal _ _ _ Intro ct = do
   case boundedNormalise env ct of
     Just (Reduction co ct') → pure (IntroGoal ct' co)
     Nothing → empty
- where
-  -- Canonicalizes a type with 'normaliseType', provided a bounded structural
-  -- traversal first establishes that reducing its type family applications
-  -- terminates within the budget.
-  boundedNormalise env ty = normaliseType env Nominal ty <$ checkNormalises env (1000 ∷ Int) ty
-
-  -- Checks that all type family applications reachable from a type reduce
-  -- within the given number of steps, returning the remaining budget.
-  checkNormalises env budget ty
-    | budget < 0 = Nothing
-    | Just ty' ← coreView ty = checkNormalises env budget ty'
-    | Just (tc, tys) ← splitTyConApp_maybe ty = do
-        budget' ← foldlM (checkNormalises env) budget tys
-        case reduceTyFamApp_maybe env Nominal tc tys of
-          Just (Reduction _ ty') → checkNormalises env (budget' - 1) ty'
-          Nothing → pure budget'
-    | Just (f, x) ← splitAppTy_maybe ty = foldlM (checkNormalises env) budget [f, x]
-    | Just (_, mult, arg, res) ← splitFunTy_maybe ty = foldlM (checkNormalises env) budget [mult, arg, res]
-    | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM (checkNormalises env) budget [varType tv, body]
-    | Just (ty', _) ← splitCastTy_maybe ty = checkNormalises env budget ty'
-    | otherwise = pure budget
 parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
 parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal ruleElt spn name kind goal =
   reportRuleError ruleElt spn $
     hang ("Rule" <+> quotes (ppr name) <+> "has invalid" <+> ppr kind <+> "goal:") 4 (ppr goal)
+
+-- | Canonicalizes a type with 'normaliseType', provided a bounded structural
+-- traversal first establishes that reducing its type family applications
+-- terminates within the budget.
+boundedNormalise ∷ FamInstEnvs → Type → Maybe Reduction
+boundedNormalise env ty = normaliseType env Nominal ty <$ checkNormalises env (1000 ∷ Int) ty
+
+-- | Checks that all type family applications reachable from a type reduce
+-- within the given number of steps, returning the remaining budget.
+checkNormalises ∷ FamInstEnvs → Int → Type → Maybe Int
+checkNormalises env budget ty
+  | budget < 0 = Nothing
+  | Just ty' ← coreView ty = checkNormalises env budget ty'
+  | Just (tc, tys) ← splitTyConApp_maybe ty = do
+      budget' ← foldlM (checkNormalises env) budget tys
+      case reduceTyFamApp_maybe env Nominal tc tys of
+        Just (Reduction _ ty') → checkNormalises env (budget' - 1) ty'
+        Nothing → pure budget'
+  | Just (f, x) ← splitAppTy_maybe ty = foldlM (checkNormalises env) budget [f, x]
+  | Just (_, mult, arg, res) ← splitFunTy_maybe ty = foldlM (checkNormalises env) budget [mult, arg, res]
+  | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM (checkNormalises env) budget [varType tv, body]
+  | Just (ty', _) ← splitCastTy_maybe ty = checkNormalises env budget ty'
+  | otherwise = pure budget
 
 -- | Ensures that every quantified variable of a derivation or simplification
 -- rule can be determined by matching the rule.
@@ -591,7 +593,8 @@ applyRules evBinds givens wanteds = go
  where
   go [] = pure (pluginOk [] [])
   go (rule : rules) = do
-    let results = applyRule evBinds givens wanteds rule
+    env ← unsafeTcPluginTcM tcGetFamInstEnvs
+    let results = applyRule env evBinds givens wanteds rule
     case filter fst results of
       [] → do
         traverse_ snd results
@@ -622,10 +625,18 @@ givenGoals = map ((,) <$> equivClass . ctPred <*> ctEvidence)
 castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
 castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 
-applyRule ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → Rule → [ApplyResult]
-applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
+applyRule ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ FamInstEnvs → EvBindsVar → [Ct] → [Ct] → Rule → [ApplyResult]
+applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
   ct ← wanteds
-  (coe, matchState) ← runStateT (match template (equivClass (ctPred ct))) (MatchState ruleArgs ruleCasts)
+  -- Instantiate the template with the typed arguments and canonicalize it, so
+  -- that a goal written with a reducible type family over the rule's variables
+  -- reduces once those variables are instantiated. Without this the template
+  -- stays stuck at its declaration-site form and never matches the wanted.
+  let instTemplate = substTyAddInScope (castedSubst (MatchState ruleArgs ruleCasts)) template
+      (template', instCo) = case boundedNormalise env instTemplate of
+        Just (Reduction co t) → (t, co)
+        Nothing → (instTemplate, mkNomReflCo instTemplate)
+  (coe, matchState) ← runStateT (match template' (equivClass (ctPred ct))) (MatchState ruleArgs ruleCasts)
   pure
     ( (True,) do
         (σ', args) ← instantiate (castedSubst matchState) ruleVars
@@ -638,10 +649,10 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
         openEv ← caseDictExpr (mkRuleExpr ruleDef args (map ctEvExpr evs)) Var
         -- The rule's evidence proves the goal as written, while the match
         -- connects its canonical form to the wanted; chain the goal's reduction
-        -- in front of the match's coercion to get from written to wanted. The
-        -- reduction is reflexive unless the goal mentions a reducible type
-        -- family, and 'mkTransCo' then drops it, leaving the old cast.
-        pure (pluginOk [(EvExpr (mkCast openEv (mkSubCo (mkTransCo (substCo σ' goalCo) (mkSymCo coe)))), ct)] (map mkNonCanonical evs))
+        -- and the instantiation's reduction in front of the match's coercion to
+        -- get from written to wanted. Each reduction is reflexive when nothing
+        -- reduces, and 'mkTransCo' then drops it, leaving the old cast.
+        pure (pluginOk [(EvExpr (mkCast openEv (mkSubCo (mkTransCo (mkTransCo (substCo σ' goalCo) instCo) (mkSymCo coe)))), ct)] (map mkNonCanonical evs))
     )
  where
   instantiate σ vars = do
@@ -653,7 +664,7 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
       | otherwise = do
           t ← mkTyVarTy <$> newFlexiTyVar (substTyAddInScope σ' (varType x))
           pure (extendTvSubstAndInScope σ' x t, t : acc)
-applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
+applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   guard (not (null wanteds))
   (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) (MatchState ruleArgs ruleCasts)
   args ← maybeToList (typeArgs (castedSubst matchState) ruleVars)
@@ -671,7 +682,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
         cachedEv ← caseDictExpr cachedExpr Var
         emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
     )
-applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
+applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
   successes ++ failures
  where
   noWanteds = null wanteds
