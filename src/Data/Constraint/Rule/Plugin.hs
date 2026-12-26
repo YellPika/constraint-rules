@@ -269,6 +269,7 @@ matchAny (template : templates) goals = do
 data Rule = Rule
   { ruleDef ∷ Var
   , ruleArgs ∷ Subst
+  , ruleCasts ∷ [(TyVar, Coercion)]
   , ruleVars ∷ [Var]
   , ruleCts ∷ [Type]
   , ruleGoal ∷ RuleGoal
@@ -345,8 +346,8 @@ findSpecifiedRules cts =
     name ← MaybeT (lookupName (ctSpan ct) md nm)
     rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
     let vars = ruleVars rule
-    checkArgs (ctSpan ct) emptySubst t vars args
-    pure rule{ruleArgs = mkTvSubstPrs (zip vars args)}
+    casts ← checkArgs (ctSpan ct) emptySubst t vars args
+    pure rule{ruleArgs = mkTvSubstPrs (zip vars args), ruleCasts = casts}
   go ct@(ctPred → t@(UseTy _)) =
     Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
   go _ = pure Nothing
@@ -381,7 +382,7 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
   (ruleVars, ruleCts, goalTy) ← parseRuleType ruleElt spn name (varType ruleDef)
   ruleGoal ← parseRuleGoal ruleElt spn name kind goalTy
   checkRuleVars ruleElt spn name kind ruleVars ruleCts ruleGoal
-  pure Rule{ruleArgs = emptySubst, ..}
+  pure Rule{ruleArgs = emptySubst, ruleCasts = [], ..}
  where
   -- Uses the definition site for imported default rules, falling back to the
   -- current source location when that span is unavailable (for example, for
@@ -476,17 +477,17 @@ checkRuleVars ruleElt spn name _ vars cts goal = do
     $ reportRuleError ruleElt spn
     $ hang ("Rule" <+> quotes (ppr name) <+> "has type variables that cannot be inferred by matching the rule:") 4 (ppr missing)
 
-checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → [Var] → [Type] → MaybeT TcPluginM ()
-checkArgs _ _ _ _ [] = pure ()
+checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → [Var] → [Type] → MaybeT TcPluginM [(TyVar, Coercion)]
+checkArgs _ _ _ _ [] = pure []
 checkArgs spn _ t [] _ =
   ( lift . addErrorMessageAt spn $
       hang "Too many arguments for use constraint:" 4 (ppr t)
   )
     *> empty
 checkArgs spn σ t (var : vars) (arg : args) =
-  if isJust (containsCo (equivClass (typeKind arg)) (substTyAddInScope σ (varType var)))
-    then checkArgs spn (extendTvSubstAndInScope σ var arg) t vars args
-    else
+  case containsCo (equivClass (typeKind arg)) (substTyAddInScope σ (varType var)) of
+    Just coe → ((var, coe) :) <$> checkArgs spn (extendTvSubstAndInScope σ var arg) t vars args
+    Nothing →
       ( lift . addErrorMessageAt spn $
           hang "Malformatted Use constraint:" 4 (ppr t)
             $$ hang "Expected an argument of type" 4 (ppr (varType var))
@@ -624,7 +625,7 @@ castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 applyRule ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → Rule → [ApplyResult]
 applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
   ct ← wanteds
-  (coe, matchState) ← runStateT (match template (equivClass (ctPred ct))) (MatchState ruleArgs [])
+  (coe, matchState) ← runStateT (match template (equivClass (ctPred ct))) (MatchState ruleArgs ruleCasts)
   pure
     ( (True,) do
         (σ', args) ← instantiate (castedSubst matchState) ruleVars
@@ -654,7 +655,7 @@ applyRule _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
           pure (extendTvSubstAndInScope σ' x t, t : acc)
 applyRule evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
   guard (not (null wanteds))
-  (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) (MatchState ruleArgs [])
+  (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) (MatchState ruleArgs ruleCasts)
   args ← maybeToList (typeArgs (castedSubst matchState) ruleVars)
   let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
       goal = dictGoal ruleExpr
@@ -679,7 +680,7 @@ applyRule evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
     [ (ct, child, lhsState)
     | ct ← cts
     , child ← children (ctPred ct)
-    , lhsState ← execStateT (match lhs (equivClass child)) (MatchState ruleArgs [])
+    , lhsState ← execStateT (match lhs (equivClass child)) (MatchState ruleArgs ruleCasts)
     ]
   premiseMatches = runStateT (matchAny ruleCts (givenGoals givens))
   successes =
