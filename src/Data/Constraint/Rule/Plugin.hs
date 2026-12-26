@@ -261,9 +261,10 @@ matchAny (template : templates) goals = do
   coe ← match template goal
   ((x, coe) :) <$> matchAny templates goals'
  where
+  -- Premises draw from the givens without consuming them, so coinciding
+  -- premises (e.g. @(C a, C a)@) can be discharged from a single given.
   select [] = []
-  select (x : xs) =
-    (x, xs) : (second (x :) <$> select xs)
+  select xs = [(x, xs) | x ← xs]
 
 data Rule = Rule
   { ruleDef ∷ Var
