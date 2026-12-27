@@ -873,25 +873,23 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
             _ → []
         )
 
--- | The domain of a function kind, or the kind itself if it is not a function
--- kind. Used to recompute a kind argument whose dependent binder ranges over a
--- function kind (e.g. @f ∷ k → Type@ fixes the kind argument to @k@).
-kindDom ∷ Type → Type
-kindDom ty = maybe ty (\(_, _, dom, _) → dom) (splitFunTy_maybe ty)
+  -- \| The domain of a function kind, or the kind itself if it is not a function
+  -- kind. Used to recompute a kind argument whose dependent binder ranges over a
+  -- function kind (e.g. @f ∷ k → Type@ fixes the kind argument to @k@).
+  kindDom ty = maybe ty (\(_, _, dom, _) → dom) (splitFunTy_maybe ty)
 
--- | Fabricate the coercion for a tycon's kind-argument slot. @dependent@ is the
--- coercion standing in for the dependent argument; its ends' kinds are function
--- kinds whose domains are the kind arguments on each side (@f ∷ k → Type@ pins
--- @k@). Those domains are generally unequal, and no proof relates them, so the
--- slot is filled with a plugin-provenance 'UnivCo' rather than a real equality.
-kindCoOf ∷ Coercion → Coercion
-kindCoOf dependent =
-  if eqType lhsKindArg rhsKindArg
-    then mkKindCo dependent
-    else mkUnivCo (PluginProv "constraint-rules") Nominal lhsKindArg rhsKindArg
- where
-  lhsKindArg = kindDom (typeKind (coercionLKind dependent))
-  rhsKindArg = kindDom (typeKind (coercionRKind dependent))
+  -- \| Fabricate the coercion for a tycon's kind-argument slot. @dependent@ is the
+  -- coercion standing in for the dependent argument; its ends' kinds are function
+  -- kinds whose domains are the kind arguments on each side (@f ∷ k → Type@ pins
+  -- @k@). Those domains are generally unequal, and no proof relates them, so the
+  -- slot is filled with a plugin-provenance 'UnivCo' rather than a real equality.
+  kindCoOf dependent =
+    if eqType lhsKindArg rhsKindArg
+      then mkKindCo dependent
+      else mkUnivCo (PluginProv "constraint-rules") Nominal lhsKindArg rhsKindArg
+   where
+    lhsKindArg = kindDom (typeKind (coercionLKind dependent))
+    rhsKindArg = kindDom (typeKind (coercionRKind dependent))
 
 mkRuleExpr ∷ Var → Types → [EvExpr] → CoreExpr
 mkRuleExpr ruleDef args evs =
