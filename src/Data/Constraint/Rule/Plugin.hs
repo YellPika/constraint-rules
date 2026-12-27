@@ -453,15 +453,13 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                       , not (isCached goal)
                       ]
                     failures =
-                      [ do
-                          addWarningMessageAt
-                            (ctSpan ct)
-                            ( hang
-                                (hsep ["Rule", quotes (ppr ruleDef), "could not discharge its premises:"])
-                                4
-                                (vcat (map ppr (if null ps then premises else ps)))
-                            )
-                          pure (pluginOk [] [])
+                      [ addWarningMessageAt
+                          (ctSpan ct)
+                          ( hang
+                              (hsep ["Rule", quotes (ppr ruleDef), "could not discharge its premises:"])
+                              4
+                              (vcat (map ppr (if null ps then premises else ps)))
+                          )
                       | not noWanteds
                       , (ct, child, lhsState) ← lhsMatches
                       , let premises = map (substTyAddInScope (castedSubst lhsState)) ruleCts
