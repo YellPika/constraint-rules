@@ -326,28 +326,31 @@ findRules givens = do
     )
 
 findIgnored ∷ (Definitions, Equalities, Messages) ⇒ [Ct] → TcPluginM [(RuleUsage, Name)]
-findIgnored = mapMaybeM \ct → go (ctSpan ct) (ctPred ct)
+findIgnored = mapMaybeM go
  where
-  go spn (IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]]) =
-    fmap (kind,) <$> lookupName spn md var
-  go spn t@(IgnoreTy _) =
-    Nothing <$ addErrorMessageAt spn (hang "Malformatted Ignore constraint:" 4 (ppr t))
-  go _ _ = pure Nothing
+  go ct = case ctPred ct of
+    IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]] →
+      fmap (kind,) <$> lookupName (ctSpan ct) md var
+    t@(IgnoreTy _) →
+      Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Ignore constraint:" 4 (ppr t))
+    _ → pure Nothing
 
 findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
 findSpecifiedRules cts =
   partitionEithers
     <$> traverse (\ct → maybe (Right ct) Left <$> go ct) cts
  where
-  go ct@(ctPred → t@(UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]])) = runMaybeT do
-    name ← MaybeT (lookupName (ctSpan ct) md nm)
-    rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
-    let vars = ruleVars rule
-    casts ← checkArgs (ctSpan ct) emptySubst t vars args
-    pure rule{ruleArgs = mkTvSubstPrs (zip vars args), ruleCasts = casts}
-  go ct@(ctPred → t@(UseTy _)) =
-    Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
-  go _ = pure Nothing
+  go ct = case ctPred ct of
+    UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]] →
+      runMaybeT do
+        name ← MaybeT (lookupName (ctSpan ct) md nm)
+        rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
+        let vars = ruleVars rule
+        casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) vars args
+        pure rule{ruleArgs = mkTvSubstPrs (zip vars args), ruleCasts = casts}
+    t@(UseTy _) →
+      Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
+    _ → pure Nothing
 
 findDefaultRules ∷ (Definitions, Messages, TraceKeys) ⇒ TcPluginM [Rule]
 findDefaultRules = do
@@ -428,9 +431,7 @@ parseRuleGoal ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan →
 -- treated as inert rather than hanging compilation.
 parseRuleGoal _ _ _ Intro ct = do
   env ← lift (unsafeTcPluginTcM tcGetFamInstEnvs)
-  case boundedNormalise env ct of
-    Just (Reduction co ct') → pure (IntroGoal ct' co)
-    Nothing → empty
+  maybe empty (\(Reduction co ct') → pure (IntroGoal ct' co)) (boundedNormalise env ct)
 parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
 parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
@@ -500,10 +501,10 @@ lookupName spn mdName occ = do
   result ← findImportedModule (mkModuleNameFS mdName) NoPkgQual
   case result of
     Found _ md → Just <$> lookupOrig md (mkVarOccFS occ)
-    FoundMultiple _ →
-      Nothing <$ addErrorMessageAt spn ("Found multiple modules named" <+> quotes (ppr mdName))
-    _ →
-      Nothing <$ addErrorMessageAt spn ("Could not find a module named" <+> quotes (ppr mdName))
+    FoundMultiple _ → bad "Found multiple modules named"
+    _ → bad "Could not find a module named"
+ where
+  bad msg = Nothing <$ addErrorMessageAt spn (msg <+> quotes (ppr mdName))
 
 plugin ∷ Plugin
 plugin =
@@ -847,9 +848,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
         )
     kindDependsOn tvj kv =
       eqType (varType tvj) kv
-        || case splitFunTy_maybe (varType tvj) of
-          Just (_, _, dom, _) → eqType dom kv
-          Nothing → False
+        || maybe False (\(_, _, dom, _) → eqType dom kv) (splitFunTy_maybe (varType tvj))
 
   children t =
     t
