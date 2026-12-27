@@ -30,7 +30,6 @@ import Control.Monad.Trans.State
 import Data.Bifunctor
 import Data.Constraint
 import Data.Either (partitionEithers)
-import Data.Foldable (traverse_)
 import qualified Data.Functor as Functor
 import Data.IORef
 import Data.List (find, findIndex, nub, partition, sort, sortOn)
@@ -154,28 +153,27 @@ plugin =
                   )
                   solve
                   (const emptyUFM)
-                  ( \(_, _, ref) → do
-                      flags ← unsafeTcPluginTcM getDynFlags
-                      let atStart (srcSpanStart → RealSrcLoc loc _) =
-                            srcLocLine loc == 1 && srcLocCol loc == 1
-                          atStart _ = False
-                          undup =
-                            foldr
-                              ( \msg@(loc, doc) msgs →
-                                  case break ((== showSDoc flags doc) . showSDoc flags . snd) msgs of
-                                    (before, msg'@(loc', _) : after) →
-                                      before
-                                        ++ msg
-                                        : if atStart loc || atStart loc' || loc == loc'
-                                          then after
-                                          else msg' : after
-                                    _ → msgs ++ [msg]
-                              )
-                              []
-                      (errs, warns) ← tcPluginIO (readIORef ref)
-                      traverse_ (\(spn, doc) → unsafeTcPluginTcM (addErrAt spn (pluginDiagnostic ErrorWithoutFlag doc))) (undup errs)
-                      traverse_ (uncurry pluginWarnAt) (undup warns)
-                  )
+                  \(_, _, ref) → do
+                    flags ← unsafeTcPluginTcM getDynFlags
+                    let atStart (srcSpanStart → RealSrcLoc loc _) =
+                          srcLocLine loc == 1 && srcLocCol loc == 1
+                        atStart _ = False
+                        undup =
+                          foldr
+                            ( \msg@(loc, doc) msgs →
+                                case break ((== showSDoc flags doc) . showSDoc flags . snd) msgs of
+                                  (before, msg'@(loc', _) : after) →
+                                    before
+                                      ++ msg
+                                      : if atStart loc || atStart loc' || loc == loc'
+                                        then after
+                                        else msg' : after
+                                  _ → msgs ++ [msg]
+                            )
+                            []
+                    (errs, warns) ← tcPluginIO (readIORef ref)
+                    forM_ (undup errs) \(spn, doc) → unsafeTcPluginTcM (addErrAt spn (pluginDiagnostic ErrorWithoutFlag doc))
+                    forM_ (undup warns) (uncurry pluginWarnAt)
               )
           )
     , pluginRecompile = purePlugin
@@ -206,14 +204,11 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
   (cachedTys, givens') ←
     partitionEithers
-      <$> traverse
-        ( \ct → case ctPred ct of
-            CachedTy [isNumLitTy → Just i] →
-              Left
-                <$> tcPluginIO ((!! fromIntegral i) <$> readIORef ?cache)
-            _ → pure (Right ct)
-        )
-        givens
+      <$> forM givens \ct → case ctPred ct of
+        CachedTy [isNumLitTy → Just i] →
+          Left
+            <$> tcPluginIO ((!! fromIntegral i) <$> readIORef ?cache)
+        _ → pure (Right ct)
   let ?cached = cachedTys
   trace @"Cached" (ppr ?cached)
 
@@ -230,20 +225,17 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
         givens'
     (specifieds, remaining) ←
       partitionEithers
-        <$> traverse
-          ( \ct → case ctPred ct of
-              UseTy [ruleUsageTy → Just kind, RuleSpecTy [RuleNameTy [isStrLitTy → Just md, isStrLitTy → Just nm], goArgs → Just args]] →
-                maybe (Right ct) Left
-                  <$> runMaybeT do
-                    name ← MaybeT (lookupName (ctSpan ct) md nm)
-                    rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
-                    casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) (ruleVars rule) args
-                    pure rule{ruleState = MatchState (mkTvSubstPrs (zip (ruleVars rule) args)) casts}
-              t@(UseTy _) →
-                Right ct <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
-              _ → pure (Right ct)
-          )
-          givens'
+        <$> forM givens' \ct → case ctPred ct of
+          UseTy [ruleUsageTy → Just kind, RuleSpecTy [RuleNameTy [isStrLitTy → Just md, isStrLitTy → Just nm], goArgs → Just args]] →
+            maybe (Right ct) Left
+              <$> runMaybeT do
+                name ← MaybeT (lookupName (ctSpan ct) md nm)
+                rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
+                casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) (ruleVars rule) args
+                pure rule{ruleState = MatchState (mkTvSubstPrs (zip (ruleVars rule) args)) casts}
+          t@(UseTy _) →
+            Right ct <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
+          _ → pure (Right ct)
     defaults ← do
       topEnv ← getTopEnv
       annEnv ← tcPluginIO (prepareAnnotations topEnv Nothing)
@@ -776,7 +768,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
             )
 
     ev ← newWanted loc (mkInvisFunTys (map exprType givens0) output)
-    vars ← traverse (\t → (`localId` t) <$> unsafeTcPluginTcM (newName (mkVarOcc "x"))) outputs
+    vars ← forM outputs \t → (`localId` t) <$> unsafeTcPluginTcM (newName (mkVarOcc "x"))
     let evs = zipWith (\ct x → unmap (ctPred ct) (sel (mkApps (ctEvExpr ev) givens0) vars x)) wanteds0 vars
     trace @"EmitGivens"
       ( hang (text "Adding") 4 (ppr ev)
@@ -904,4 +896,4 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     tcPluginIO (modifyIORef' ?messages (second ((spn, doc) :)))
 
   trace ∷ ∀ key. ((?messages ∷ IORef ([Message], [Message])), (?traceKeys ∷ [(FastString, SrcSpan)]), KnownSymbol key, TraceKey key) ⇒ SDoc → TcPluginM ()
-  trace doc = traverse_ (`addWarningMessageAt` doc) (lookup (fsLit (symbolVal (Proxy @key))) ?traceKeys)
+  trace doc = forM_ (lookup (fsLit (symbolVal (Proxy @key))) ?traceKeys) (`addWarningMessageAt` doc)
