@@ -660,20 +660,20 @@ applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} =
       -- get from written to wanted. Each reduction is reflexive when nothing
       -- reduces, and 'mkTransCo' then drops it, leaving the old cast.
       pure (pluginOk [(EvExpr (mkCast openEv (mkSubCo (mkTransCo (mkTransCo (substCo σ' goalCo) instCo) (mkSymCo coe)))), ct)] (map mkNonCanonical evs))
-  | -- Instantiate the template with the typed arguments and canonicalize it, so
-  -- that a goal written with a reducible type family over the rule's variables
-  -- reduces once those variables are instantiated. Without this the template
-  -- stays stuck at its declaration-site form and never matches the wanted.
-  let instTemplate = substTyAddInScope (castedSubst ruleState) template
-      (template', instCo) =
-        maybe
-          (instTemplate, mkNomReflCo instTemplate)
-          (\(Reduction co t) → (t, co))
-          (boundedNormalise env instTemplate)
-  , ct ← wanteds
+  | ct ← wanteds
   , (coe, matchState) ← runStateT (match template' (equivClass (ctPred ct))) ruleState
   ]
  where
+  -- Instantiate the template with the typed arguments and canonicalize it, so
+  -- that a goal written with a reducible type family over the rule's variables
+  -- reduces once those variables are instantiated. Without this the template
+  -- stays stuck at its declaration-site form and never matches the wanted.
+  instTemplate = substTyAddInScope (castedSubst ruleState) template
+  (template', instCo) =
+    maybe
+      (instTemplate, mkNomReflCo instTemplate)
+      (\(Reduction co t) → (t, co))
+      (boundedNormalise env instTemplate)
   step (σ', acc) x
     | Just t ← lookupTyVar σ' x = pure (σ', t : acc)
     | otherwise = do
