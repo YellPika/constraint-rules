@@ -827,7 +827,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
     , null (premiseMatches lhsState)
     ]
 
-  (coWanteds, otherWanteds) = partition mentionsCoercionVar wanteds
+  (coWanteds, otherWanteds) = partition (any (isCoVarType . varType) . tyCoVarsOfTypeList . ctPred) wanteds
 
   freshCo ty = (`mkCoVar` ty) <$> unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
 
@@ -934,11 +934,6 @@ caseDictExpr dictExpr body = do
 
 typeArgs ∷ Subst → Vars → Maybe Types
 typeArgs = traverse . lookupTyVar
-
--- | Does the constraint’s predicate mention a coercion-typed variable? Used to
--- detect wanteds whose evidence depends on a solver-generated coercion hole.
-mentionsCoercionVar ∷ Ct → Bool
-mentionsCoercionVar = any (isCoVarType . varType) . tyCoVarsOfTypeList . ctPred
 
 emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → RuleCts → TcPluginM TcPluginSolveResult
 emitGivens evBinds loc givens [] =
