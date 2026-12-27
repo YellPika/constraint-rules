@@ -36,6 +36,7 @@ import Data.List (find, findIndex, nub, partition, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), toList)
 import Data.Proxy
 import GHC.Core.TyCo.Rep (UnivCoProvenance (PluginProv))
+import qualified GHC.Data.Strict as Strict
 import GHC.Definitions.TH
 import GHC.TypeLits
 
@@ -747,6 +748,12 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM go budget [varType tv, body]
       | Just (ty', _) ← splitCastTy_maybe ty = go budget ty'
       | otherwise = pure budget
+
+  -- The source span of a constraint location.
+  srcSpanOf loc = RealSrcSpan (ctLocSpan loc) Strict.Nothing
+
+  -- The source span a constraint was made at.
+  ctSpan = srcSpanOf . ctLoc
 
   -- \| A local binder, with the argument flag the plugin always uses.
   localId = flip mkLocalId ManyTy

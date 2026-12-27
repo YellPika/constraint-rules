@@ -3,10 +3,8 @@
 
 module Data.Constraint.Rule.Plugin.Prelude (
   module GHC,
-  ctSpan,
   pluginDiagnostic,
   pluginWarnAt,
-  srcSpanOf,
 ) where
 
 import GHC.Builtin.Types.Prim as GHC
@@ -16,7 +14,6 @@ import GHC.Core.Predicate as GHC
 import GHC.Core.Reduction as GHC
 import GHC.Data.Maybe as GHC
 import GHC.Data.Pair as GHC
-import qualified GHC.Data.Strict as GHC.Strict
 import GHC.Iface.Load as GHC
 import GHC.Plugins as GHC hiding (
   Failed,
@@ -65,11 +62,3 @@ pluginWarnAt spn doc =
     ctx ← GHC.getNamePprCtx
     GHC.addMessages . singleMessage $
       MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)
-
--- | The source span of a constraint location.
-srcSpanOf ∷ CtLoc → SrcSpan
-srcSpanOf loc = RealSrcSpan (ctLocSpan loc) GHC.Strict.Nothing
-
--- | The source span a constraint was made at.
-ctSpan ∷ Ct → SrcSpan
-ctSpan = srcSpanOf . ctLoc
