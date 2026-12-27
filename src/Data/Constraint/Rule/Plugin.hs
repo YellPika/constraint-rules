@@ -79,13 +79,7 @@ concat
     ]
 
 pattern RuleUsageTy ∷ Definitions ⇒ RuleUsage → Type
-pattern RuleUsageTy x ← (isRuleUsageTy → Just x)
-
-isRuleUsageTy ∷ Definitions ⇒ Type → Maybe RuleUsage
-isRuleUsageTy (IntroTy []) = Just Intro
-isRuleUsageTy (DerivTy []) = Just Deriv
-isRuleUsageTy (SimplTy []) = Just Simpl
-isRuleUsageTy _ = Nothing
+pattern RuleUsageTy x ← (\t → case t of IntroTy [] → Just Intro; DerivTy [] → Just Deriv; SimplTy [] → Just Simpl; _ → Nothing → Just x)
 
 pattern NumLitTy ∷ Integer → Type
 pattern NumLitTy x ← (isNumLitTy → Just x)
@@ -97,12 +91,7 @@ pattern StrLitTy x ← (isStrLitTy → Just x)
 
 -- | A type-level list of rule arguments, as it appears in a @Use@ constraint.
 pattern RuleArgListTy ∷ Definitions ⇒ Types → Type
-pattern RuleArgListTy xs ← (isRuleArgListTy → Just xs)
-
-isRuleArgListTy ∷ Definitions ⇒ Type → Maybe Types
-isRuleArgListTy (NilTy [_]) = Just []
-isRuleArgListTy (ConsTy [_, RuleArgTy [_, x], xs]) = (x :) <$> isRuleArgListTy xs
-isRuleArgListTy _ = Nothing
+pattern RuleArgListTy xs ← (\t → let go (NilTy [_]) = Just []; go (ConsTy [_, RuleArgTy [_, x], xs]) = (x :) <$> go xs; go _ = Nothing in go t → Just xs)
 
 type Message = (SrcSpan, SDoc)
 data EquivClass = EquivClass (NonEmpty (EquivInst, Coercion)) EquivClass
