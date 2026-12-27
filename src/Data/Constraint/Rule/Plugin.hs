@@ -211,7 +211,7 @@ plugin =
             )
             []
     (errs, warns) ← tcPluginIO (readIORef ref)
-    traverse_ (uncurry pluginErrorAt) (undup errs)
+    traverse_ (\(spn, doc) → unsafeTcPluginTcM (addErrAt spn (pluginDiagnostic ErrorWithoutFlag doc))) (undup errs)
     traverse_ (uncurry pluginWarnAt) (undup warns)
 
 solve ∷ (Dict Definitions, IORef Types, IORef ([Message], [Message])) → EvBindsVar → RuleCts → RuleCts → TcPluginM TcPluginSolveResult

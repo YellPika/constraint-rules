@@ -5,7 +5,7 @@ module Data.Constraint.Rule.Plugin.Prelude (
   module GHC,
   ctSpan,
   localId,
-  pluginErrorAt,
+  pluginDiagnostic,
   pluginWarnAt,
   srcSpanOf,
   valBinder,
@@ -59,10 +59,6 @@ import GHC.Types.Error as GHC hiding (Messages)
 pluginDiagnostic ∷ DiagnosticReason → SDoc → TcRnMessage
 pluginDiagnostic reason =
   TcRnUnknownMessage . UnknownDiagnostic (const NoDiagnosticOpts) . mkPlainDiagnostic reason []
-
--- | Reports a plugin error at a specific source span.
-pluginErrorAt ∷ SrcSpan → SDoc → TcPluginM ()
-pluginErrorAt spn = unsafeTcPluginTcM . GHC.addErrAt spn . pluginDiagnostic ErrorWithoutFlag
 
 -- | Reports a plugin warning at a specific source span.
 pluginWarnAt ∷ SrcSpan → SDoc → TcPluginM ()
