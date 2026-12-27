@@ -551,12 +551,12 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                       rhsKindArg = kindDom (typeKind (coercionRKind dependent))
                    in
                     (failures, successes)
-        case oks of
-          [] → do
+        if null oks
+          then do
             sequence_ skipped
             trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
             loopRules remainingRules
-          _ : _ → do
+          else do
             unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList ruleElt))
             combineResults <$> sequenceA oks
   loopRules rules
@@ -640,9 +640,10 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
      where
       spn' = nameSrcSpan name'
     ruleSpan Nothing loc _ = pure (RealSrcSpan (ctLocSpan loc) Strict.Nothing)
-  ruleUsage Rule{ruleGoal = IntroGoal _ _} = Intro
-  ruleUsage Rule{ruleGoal = DerivGoal _} = Deriv
-  ruleUsage Rule{ruleGoal = SimplGoal _ _} = Simpl
+  ruleUsage Rule{ruleGoal = g} = case g of
+    IntroGoal _ _ → Intro
+    DerivGoal _ → Deriv
+    SimplGoal _ _ → Simpl
   checkArgs _ _ _ _ [] = pure []
   checkArgs spn _ t [] _ =
     lift (addErrorMessageAt spn (hang "Too many arguments for use constraint:" 4 (ppr t)))
