@@ -873,9 +873,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
 -- kind. Used to recompute a kind argument whose dependent binder ranges over a
 -- function kind (e.g. @f ∷ k → Type@ fixes the kind argument to @k@).
 kindDom ∷ Type → Type
-kindDom ty = case splitFunTy_maybe ty of
-  Just (_, _, dom, _) → dom
-  Nothing → ty
+kindDom ty = maybe ty (\(_, _, dom, _) → dom) (splitFunTy_maybe ty)
 
 -- | Fabricate the coercion for a tycon's kind-argument slot. @dependent@ is the
 -- coercion standing in for the dependent argument; its ends' kinds are function
