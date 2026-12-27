@@ -115,8 +115,6 @@ type Messages = ?messages ∷ IORef ([Message], [Message])
 
 type TraceKeys = (?traceKeys ∷ [(FastString, SrcSpan)])
 
-type Equalities = (?equalities ∷ [Coercion])
-
 data EquivClass = EquivClass (NonEmpty (EquivInst, Coercion)) EquivClass
 
 data EquivInst
@@ -761,8 +759,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   -- \| A wildcard local binder, with the argument flag the plugin always uses.
   valBinder = mkWildValBinder ManyTy
 
-  givenGoals ∷ Equalities ⇒ RuleCts → [(EquivClass, CtEvidence)]
-  givenGoals = map ((,) <$> equivClass . ctPred <*> ctEvidence)
+  givenGoals cts = map ((,) <$> equivClass . ctPred <*> ctEvidence) cts
 
   -- \| Cast evidence along the coercion its goal was reached by.
   castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
@@ -832,7 +829,6 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       bimap (mkTyConApp c) (mkTyConAppCo Nominal c) (Functor.unzip (map firstRep ts))
     go (EAtomic t) = (t, mkNomReflCo t)
 
-  containsCo ∷ Alternative f ⇒ EquivClass → Type → f Coercion
   containsCo = matchEquiv containsCo
 
   -- \| Match an 'EquivClass' structurally against a type, using the given
@@ -853,8 +849,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     go (EAtomic t, coe) | eqType t ty = pure coe
     go _ = empty
 
-  equivClass ∷ Equalities ⇒ Type → EquivClass
-  equivClass = go ?equalities
+  equivClass input = go ?equalities input
    where
     go [] t = sing t
     go (eq@(coercionKind → Pair lhs rhs) : eqs) t =
