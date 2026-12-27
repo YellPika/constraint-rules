@@ -709,11 +709,10 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   -- \| Canonicalizes a type with 'normaliseType', provided a bounded structural
   -- traversal first establishes that reducing its type family applications
   -- terminates within the budget.
-  boundedNormalise env t = normaliseType env Nominal t <$ go 1000 t
+  boundedNormalise env t = normaliseType env Nominal t <$ go (1000 ∷ Int) t
    where
     -- Checks that all type family applications reachable from a type reduce
     -- within the given number of steps, returning the remaining budget.
-    go ∷ Int → Type → Maybe Int
     go budget ty
       | budget < 0 = Nothing
       | Just ty' ← coreView ty = go budget ty'
@@ -812,7 +811,6 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
   -- \| Match an 'EquivClass' structurally against a type, using the given
   -- recursive matcher for subterms.
-  matchEquiv ∷ Alternative f ⇒ (EquivClass → Type → f Coercion) → EquivClass → Type → f Coercion
   matchEquiv rec (EquivClass ty' _) ty = asum (go <$> ty')
    where
     go (EApp t' u', coe)
