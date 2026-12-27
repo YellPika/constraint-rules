@@ -717,9 +717,8 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
                 -- along the rule’s own proof, rather than along an unchecked
                 -- fabricated coercion.
                 Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
-                coName ← unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
-                let coVar = mkCoVar coName coTy
-                    castExpr =
+                coVar ← freshCo coTy
+                let castExpr =
                       mkCast
                         (ctEvExpr (ctEvidence ct))
                         (mkSubCo (liftType (mkCoVarCo coVar) lhs' source))
@@ -743,16 +742,16 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
                 -- rule’s equality witness instead.
                 Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
                 coResults ← forM coWanteds \coCt → do
-                  coName ← unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
-                  let coVar = mkCoVar coName coTy
-                      -- The wanted's predicate may carry a kind cast on one side
-                      -- (e.g. @Foo Int ~# (Ugly Int |> Sym co@) that the rule's own
-                      -- @lhs'@/@rhs'@ do not, so the witness's type is not literally
-                      -- the wanted's. Bridge the two with a plugin-provenance
-                      -- coercion, as 'kindCoOf' does for kind arguments. The cast
-                      -- lives in the @Case@ body, where @coVar@ is in scope.
-                      castCo = mkUnivCo (PluginProv "constraint-rules") Representational coTy (ctPred coCt)
-                      coExpr = Case (selExpr `mkApps` [openEv]) coVar (ctPred coCt) [Alt DEFAULT [] (mkCast (Var coVar) castCo)]
+                  coVar ← freshCo coTy
+                  let
+                    -- The wanted's predicate may carry a kind cast on one side
+                    -- (e.g. @Foo Int ~# (Ugly Int |> Sym co@) that the rule's own
+                    -- @lhs'@/@rhs'@ do not, so the witness's type is not literally
+                    -- the wanted's. Bridge the two with a plugin-provenance
+                    -- coercion, as 'kindCoOf' does for kind arguments. The cast
+                    -- lives in the @Case@ body, where @coVar@ is in scope.
+                    castCo = mkUnivCo (PluginProv "constraint-rules") Representational coTy (ctPred coCt)
+                    coExpr = Case (selExpr `mkApps` [openEv]) coVar (ctPred coCt) [Alt DEFAULT [] (mkCast (Var coVar) castCo)]
                   pure (EvExpr coExpr, coCt)
                 pure (combineResults [pluginOk coResults [], baseResult])
     | (ct, _, lhsState) ← lhsMatches
@@ -791,18 +790,20 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
       (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys typeKind (Just kindDom)))
       mkAppTy
 
+  freshCo ty = (`mkCoVar` ty) <$> unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
+
   -- The superclass selector that extracts the nominal equality witness from a
   -- rule’s dictionary, instantiated at the rule’s equality types, alongside the
   -- type of that witness. Supports both @(~)@ and @(~~)@ rule goals.
-  ruleWitness goal l r = case goal of
-    HEqTy _ → Just (mkSel (classSCSelId heqClass 0) [typeKind l, typeKind r, l, r])
-    EqTy _ → Just (mkSel (classSCSelId eqClass 0) [typeKind l, l, r])
-    _ → Nothing
-   where
-    -- Instantiate a selector at the given types, returning it alongside the
-    -- type of the witness it computes.
-    mkSel sel tys =
-      (\selExpr → (selExpr, snd (tcSplitPhiTy (exprType selExpr)))) (Var sel `mkTyApps` tys)
+  ruleWitness (HEqTy _) l r = mkSel heqClass [typeKind l, typeKind r, l, r]
+  ruleWitness (EqTy _) l r = mkSel eqClass [typeKind l, l, r]
+  ruleWitness _ _ _ = Nothing
+
+  -- Instantiate a selector at the given types, returning it alongside the
+  -- type of the witness it computes.
+  mkSel cl tys =
+    let selExpr = Var (classSCSelId cl 0) `mkTyApps` tys
+     in Just (selExpr, snd (tcSplitPhiTy (exprType selExpr)))
 
   -- Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
   -- mirroring 'replaceType': the result witnesses @ty ~# replaceType lhs rhs ty@.
