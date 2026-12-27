@@ -858,12 +858,16 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
           Nothing → False
 
   children t =
-    t : case t of
-      (splitAppTy_maybe → Just (t₁, t₂)) → concatMap children [t₁, t₂]
-      (splitTyConApp_maybe → Just (_, ts)) → concatMap children ts
-      (splitFunTy_maybe → Just (_, _, t₁, t₂)) → concatMap children [t₁, t₂]
-      (splitCastTy_maybe → Just (t₁, _)) → children t₁
-      _ → []
+    t
+      : concatMap
+        children
+        ( case t of
+            (splitAppTy_maybe → Just (t₁, t₂)) → [t₁, t₂]
+            (splitTyConApp_maybe → Just (_, ts)) → ts
+            (splitFunTy_maybe → Just (_, _, t₁, t₂)) → [t₁, t₂]
+            (splitCastTy_maybe → Just (t₁, _)) → [t₁]
+            _ → []
+        )
 
 -- | The domain of a function kind, or the kind itself if it is not a function
 -- kind. Used to recompute a kind argument whose dependent binder ranges over a
