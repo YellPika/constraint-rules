@@ -834,16 +834,16 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
   -- the type side, since @typeKind@ gives the whole kind (@k -> Type@) whose
   -- domain is the kind argument, and @kindCoOf@ on the coercion side, since
   -- @mkKindCo@ already yields the kind coercion itself.
-  fixKinds tvs xs kindOf = zipWith3 f [0 ..] tvs prefix ++ rest
+  fixKinds tvs xs kindOf = zipWith f tvs prefix ++ rest
    where
     (prefix, rest) = splitAt (length tvs) xs
-    f i tvi x =
+    f tvi x =
       maybe
         x
-        (\(_, _, xj) → kindOf xj)
+        (\(_, xj) → kindOf xj)
         ( find
-            (\(j, tvj, _) → j /= i && kindDependsOn tvj (mkTyVarTy tvi))
-            (zip3 [0 ∷ Int ..] tvs xs)
+            (\(tvj, _) → tvj /= tvi && kindDependsOn tvj (mkTyVarTy tvi))
+            (zip tvs xs)
         )
     kindDependsOn tvj kv =
       eqType (varType tvj) kv
