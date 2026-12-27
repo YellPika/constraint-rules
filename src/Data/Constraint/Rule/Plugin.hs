@@ -47,8 +47,6 @@ type Vars = [Var]
 
 type RuleElt = Maybe GlobalRdrElt
 
-type RuleReporter = SrcSpan → SDoc → TcPluginM ()
-
 makeDefinitions
   [ ''Dict
   , ''Use
@@ -114,18 +112,7 @@ isRuleArgListTy _ = Nothing
 type Message = (SrcSpan, SDoc)
 type Messages = ?messages ∷ IORef ([Message], [Message])
 
-addErrorMessageAt ∷ Messages ⇒ RuleReporter
-addErrorMessageAt spn doc =
-  tcPluginIO (modifyIORef' ?messages (first ((spn, doc) :)))
-
-addWarningMessageAt ∷ Messages ⇒ RuleReporter
-addWarningMessageAt spn doc =
-  tcPluginIO (modifyIORef' ?messages (second ((spn, doc) :)))
-
 type TraceKeys = (?traceKeys ∷ [(FastString, SrcSpan)])
-
-trace ∷ ∀ key. (KnownSymbol key, Messages, TraceKey key, TraceKeys) ⇒ SDoc → TcPluginM ()
-trace doc = traverse_ (`addWarningMessageAt` doc) (lookup (fsLit (symbolVal (Proxy @key))) ?traceKeys)
 
 type Equalities = (?equalities ∷ [Coercion])
 
@@ -930,3 +917,12 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       (goal, x) ← lift goals
       coe ← match template goal
       pure (x, coe)
+
+  addErrorMessageAt spn doc =
+    tcPluginIO (modifyIORef' ?messages (first ((spn, doc) :)))
+
+  addWarningMessageAt spn doc =
+    tcPluginIO (modifyIORef' ?messages (second ((spn, doc) :)))
+
+  trace ∷ ∀ key. (KnownSymbol key, Messages, TraceKey key, TraceKeys) ⇒ SDoc → TcPluginM ()
+  trace doc = traverse_ (`addWarningMessageAt` doc) (lookup (fsLit (symbolVal (Proxy @key))) ?traceKeys)
