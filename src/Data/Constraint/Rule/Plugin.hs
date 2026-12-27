@@ -325,9 +325,8 @@ findRules givens = do
     )
 
 findIgnored ∷ (Definitions, Equalities, Messages) ⇒ [Ct] → TcPluginM [(RuleUsage, Name)]
-findIgnored = mapMaybeM go
- where
-  go ct = case ctPred ct of
+findIgnored =
+  mapMaybeM \ct → case ctPred ct of
     IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]] →
       fmap (kind,) <$> lookupName (ctSpan ct) md var
     t@(IgnoreTy _) →
@@ -337,19 +336,20 @@ findIgnored = mapMaybeM go
 findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
 findSpecifiedRules cts =
   partitionEithers
-    <$> traverse (\ct → maybe (Right ct) Left <$> go ct) cts
- where
-  go ct = case ctPred ct of
-    UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]] →
-      runMaybeT do
-        name ← MaybeT (lookupName (ctSpan ct) md nm)
-        rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
-        let vars = ruleVars rule
-        casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) vars args
-        pure rule{ruleArgs = mkTvSubstPrs (zip vars args), ruleCasts = casts}
-    t@(UseTy _) →
-      Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
-    _ → pure Nothing
+    <$> traverse
+      ( \ct → case ctPred ct of
+          UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]] →
+            maybe (Right ct) Left
+              <$> runMaybeT do
+                name ← MaybeT (lookupName (ctSpan ct) md nm)
+                rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
+                casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) (ruleVars rule) args
+                pure rule{ruleArgs = mkTvSubstPrs (zip (ruleVars rule) args), ruleCasts = casts}
+          t@(UseTy _) →
+            Right ct <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
+          _ → pure (Right ct)
+      )
+      cts
 
 findDefaultRules ∷ (Definitions, Messages, TraceKeys) ⇒ TcPluginM [Rule]
 findDefaultRules = do
@@ -376,7 +376,18 @@ findDefaultRules = do
 
 makeRule ∷ (Definitions, Messages, TraceKeys) ⇒ Maybe GlobalRdrElt → CtLoc → RuleUsage → Name → TcPluginM (Maybe Rule)
 makeRule ruleElt ruleLoc kind name = runMaybeT do
-  ruleDef ← MaybeT (lookupVar name)
+  ruleDef ←
+    MaybeT
+      ( do
+          local ← unsafeTcPluginTcM (tcLookupLcl_maybe name)
+          case local of
+            Just ATcId{..} → pure (Just tct_id)
+            _ → do
+              global ← unsafeTcPluginTcM (tcLookupImported_maybe name)
+              case global of
+                Succeeded (AnId x) → pure (Just x)
+                _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
+      )
   spn ← lift (ruleSpan ruleElt ruleLoc name)
   (ruleVars, ruleCts, goalTy) ← parseRuleType ruleElt spn name (varType ruleDef)
   ruleGoal ← parseRuleGoal ruleElt spn name kind goalTy
@@ -392,16 +403,6 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
    where
     spn' = nameSrcSpan name'
   ruleSpan Nothing loc _ = pure (srcSpanOf loc)
-
-  lookupVar nm = do
-    local ← unsafeTcPluginTcM (tcLookupLcl_maybe nm)
-    case local of
-      Just ATcId{..} → pure (Just tct_id)
-      _ → do
-        global ← unsafeTcPluginTcM (tcLookupImported_maybe nm)
-        case global of
-          Succeeded (AnId x) → pure (Just x)
-          _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr nm)
 
 -- | Malformed default rules must not break modules that merely import them.
 reportRuleError ∷ Messages ⇒ Maybe GlobalRdrElt → SrcSpan → SDoc → MaybeT TcPluginM a
@@ -527,16 +528,19 @@ plugin =
  where
   reportMessages ref = do
     flags ← unsafeTcPluginTcM getDynFlags
-    let undup = foldr insert []
-        atStart (srcSpanStart → RealSrcLoc loc _) =
+    let atStart (srcSpanStart → RealSrcLoc loc _) =
           srcLocLine loc == 1 && srcLocCol loc == 1
         atStart _ = False
-        insert msg@(loc, doc) msgs =
-          case break ((== showSDoc flags doc) . showSDoc flags . snd) msgs of
-            (before, msg'@(loc', _) : after)
-              | not (atStart loc || atStart loc' || loc == loc') → before ++ msg : msg' : after
-              | otherwise → before ++ msg : after
-            _ → msgs ++ [msg]
+        undup =
+          foldr
+            ( \msg@(loc, doc) msgs →
+                case break ((== showSDoc flags doc) . showSDoc flags . snd) msgs of
+                  (before, msg'@(loc', _) : after)
+                    | not (atStart loc || atStart loc' || loc == loc') → before ++ msg : msg' : after
+                    | otherwise → before ++ msg : after
+                  _ → msgs ++ [msg]
+            )
+            []
     (errs, warns) ← tcPluginIO (readIORef ref)
     traverse_ (uncurry pluginErrorAt) (undup errs)
     traverse_ (uncurry pluginWarnAt) (undup warns)
