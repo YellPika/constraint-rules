@@ -602,7 +602,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
   applyRules evBinds givens'' wanteds rules
 
-type ApplyResult = (Bool, TcPluginM TcPluginSolveResult)
+type ApplyResult = Either (TcPluginM TcPluginSolveResult) (TcPluginM TcPluginSolveResult)
 
 applyRules ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → RuleCts → RuleCts → RuleList → TcPluginM TcPluginSolveResult
 applyRules evBinds givens wanteds = go
@@ -610,15 +610,15 @@ applyRules evBinds givens wanteds = go
   go [] = pure (pluginOk [] [])
   go (rule : rules) = do
     env ← unsafeTcPluginTcM tcGetFamInstEnvs
-    let results = applyRule env evBinds givens wanteds rule
-    case filter fst results of
+    let (skipped, applied) = partitionEithers (applyRule env evBinds givens wanteds rule)
+    case applied of
       [] → do
-        traverse_ snd results
+        sequence_ skipped
         trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
         go rules
       oks@(_ : _) → do
         unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList (ruleElt rule)))
-        combineResults <$> traverse snd oks
+        combineResults <$> sequenceA oks
 
 -- | Merge the results of several successful applications of one rule into a
 -- single solve result, concatenating the constraints each solved and emitted.
@@ -643,7 +643,7 @@ castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 
 applyRule ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ FamInstEnvs → EvBindsVar → RuleCts → RuleCts → Rule → [ApplyResult]
 applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} =
-  [ (True,) do
+  [ Right do
       (σ', ts) ← foldM step (castedSubst matchState, []) ruleVars
       evs ← traverse (newWanted (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
       trace @"Intro" $
@@ -678,7 +678,7 @@ applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} =
         t ← mkTyVarTy <$> newFlexiTyVar (substTyAddInScope σ' (varType x))
         pure (extendTvSubstAndInScope σ' x t, t : acc)
 applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} =
-  [ (True,) do
+  [ Right do
       trace @"Deriv" $
         hang (text "Applying Deriv") 4 (ppr rule)
           $$ text "with"
@@ -705,7 +705,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
     ]
   premiseMatches = runStateT (matchAny ruleCts (givenGoals givens))
   successes =
-    [ (True,) do
+    [ Right do
         trace @"Simpl" $
           hang (text "Applying Simpl") 4 (ppr rule)
             $$ text "with"
@@ -810,7 +810,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
     , not (isCached goal)
     ]
   failures =
-    [ (False,) do
+    [ Left do
         let premises = map (substTyAddInScope (castedSubst lhsState)) ruleCts
             ps = filter (\p → all (\(ec, _) → null (runStateT (match p ec) lhsState)) (givenGoals givens)) premises
         addWarningMessageAt (ctSpan ct) $
