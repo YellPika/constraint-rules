@@ -111,21 +111,6 @@ isRuleArgListTy (NilTy [_]) = Just []
 isRuleArgListTy (ConsTy [_, RuleArgTy [_, x], xs]) = (x :) <$> isRuleArgListTy xs
 isRuleArgListTy _ = Nothing
 
-type Cache = (?cache ∷ IORef Types)
-
-cachedTerm ∷ (Cache, Definitions) ⇒ Type → TcPluginM EvExpr
-cachedTerm t =
-  CachedExpr . (: []) . Type . NumLitTy . fromIntegral
-    <$> tcPluginIO
-      do
-        cache ← readIORef ?cache
-        maybe (length cache <$ writeIORef ?cache (cache ++ [t])) pure (findIndex (eqType t) cache)
-
-type CachedSet = (Cache, ?cached ∷ Types)
-
-isCached ∷ CachedSet ⇒ Type → Bool
-isCached t = any (eqType t) ?cached
-
 type Message = (SrcSpan, SDoc)
 type Messages = ?messages ∷ IORef ([Message], [Message])
 
@@ -312,27 +297,6 @@ instance Outputable RuleGoal where
   ppr (IntroGoal goal _) = hsep [ppr goal, "(Intro)"]
   ppr (DerivGoal goal) = hsep [ppr goal, "(Deriv)"]
   ppr (SimplGoal lhs rhs) = hsep [ppr lhs, "~", ppr rhs, "(Simpl)"]
-
--- | Canonicalizes a type with 'normaliseType', provided a bounded structural
--- traversal first establishes that reducing its type family applications
--- terminates within the budget.
-boundedNormalise ∷ FamInstEnvs → Type → Maybe Reduction
-boundedNormalise env t = normaliseType env Nominal t <$ go 1000 t
- where
-  -- Checks that all type family applications reachable from a type reduce
-  -- within the given number of steps, returning the remaining budget.
-  go ∷ Int → Type → Maybe Int
-  go budget ty
-    | budget < 0 = Nothing
-    | Just ty' ← coreView ty = go budget ty'
-    | Just (tc, tys) ← splitTyConApp_maybe ty = do
-        budget' ← foldlM go budget tys
-        maybe (pure budget') (go (budget' - 1) . reductionReducedType) (reduceTyFamApp_maybe env Nominal tc tys)
-    | Just (f, x) ← splitAppTy_maybe ty = foldlM go budget [f, x]
-    | Just (_, mult, arg, res) ← splitFunTy_maybe ty = foldlM go budget [mult, arg, res]
-    | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM go budget [varType tv, body]
-    | Just (ty', _) ← splitCastTy_maybe ty = go budget ty'
-    | otherwise = pure budget
 
 plugin ∷ Plugin
 plugin =
@@ -878,6 +842,35 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
   -- \| The givens0 as goals to match rule premises against, each paired with the
   -- evidence it carries.
+
+  cachedTerm t =
+    CachedExpr . (: []) . Type . NumLitTy . fromIntegral
+      <$> tcPluginIO
+        do
+          cache ← readIORef ?cache
+          maybe (length cache <$ writeIORef ?cache (cache ++ [t])) pure (findIndex (eqType t) cache)
+
+  isCached t = any (eqType t) ?cached
+
+  -- \| Canonicalizes a type with 'normaliseType', provided a bounded structural
+  -- traversal first establishes that reducing its type family applications
+  -- terminates within the budget.
+  boundedNormalise env t = normaliseType env Nominal t <$ go 1000 t
+   where
+    -- Checks that all type family applications reachable from a type reduce
+    -- within the given number of steps, returning the remaining budget.
+    go ∷ Int → Type → Maybe Int
+    go budget ty
+      | budget < 0 = Nothing
+      | Just ty' ← coreView ty = go budget ty'
+      | Just (tc, tys) ← splitTyConApp_maybe ty = do
+          budget' ← foldlM go budget tys
+          maybe (pure budget') (go (budget' - 1) . reductionReducedType) (reduceTyFamApp_maybe env Nominal tc tys)
+      | Just (f, x) ← splitAppTy_maybe ty = foldlM go budget [f, x]
+      | Just (_, mult, arg, res) ← splitFunTy_maybe ty = foldlM go budget [mult, arg, res]
+      | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM go budget [varType tv, body]
+      | Just (ty', _) ← splitCastTy_maybe ty = go budget ty'
+      | otherwise = pure budget
 
   givenGoals ∷ Equalities ⇒ RuleCts → [(EquivClass, CtEvidence)]
   givenGoals = map ((,) <$> equivClass . ctPred <*> ctEvidence)
