@@ -322,69 +322,6 @@ instance Outputable RuleGoal where
   ppr (DerivGoal goal) = hsep [ppr goal, "(Deriv)"]
   ppr (SimplGoal lhs rhs) = hsep [ppr lhs, "~", ppr rhs, "(Simpl)"]
 
-findRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ RuleCts → TcPluginM (RuleList, RuleCts)
-findRules givens = do
-  ignored ← findIgnored givens
-  (specifieds, givens') ← findSpecifiedRules givens
-  defaults ← findDefaultRules
-  -- Specified rules take precedence over default rules. Ignore constraints
-  -- only suppress default rules; explicitly requested rules still apply.
-  pure
-    ( sortOn
-        ruleUsage
-        ( specifieds
-            ++ filter (\rule → (ruleUsage rule, varName (ruleDef rule)) `notElem` ignored) defaults
-        )
-    , givens'
-    )
- where
-  findIgnored =
-    mapMaybeM \ct → case ctPred ct of
-      IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]] →
-        fmap (kind,) <$> lookupName (ctSpan ct) md var
-      t@(IgnoreTy _) →
-        Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Ignore constraint:" 4 (ppr t))
-      _ → pure Nothing
-
-  findSpecifiedRules cts =
-    partitionEithers
-      <$> traverse
-        ( \ct → case ctPred ct of
-            UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]] →
-              maybe (Right ct) Left
-                <$> runMaybeT do
-                  name ← MaybeT (lookupName (ctSpan ct) md nm)
-                  rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
-                  casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) (ruleVars rule) args
-                  pure rule{ruleState = MatchState (mkTvSubstPrs (zip (ruleVars rule) args)) casts}
-            t@(UseTy _) →
-              Right ct <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
-            _ → pure (Right ct)
-        )
-        cts
-
-  findDefaultRules = do
-    topEnv ← getTopEnv
-    annEnv ← tcPluginIO (prepareAnnotations topEnv Nothing)
-
-    (gblEnv, _) ← getEnvs
-
-    let annotd =
-          [ (elt, name, kind)
-          | elt ← globalRdrEnvElts (tcg_rdr_env gblEnv)
-          , not (isLocalGRE elt)
-          , let name = gre_name elt
-          , kind ← nub (sort (findAnns deserializeWithData annEnv (NamedTarget name)))
-          ]
-    trace @"Annotations" (ppr annotd)
-
-    mapMaybeM
-      ( \(elt, name, kind) → do
-          loc ← unsafeTcPluginTcM (getCtLocM (OccurrenceOf name) Nothing)
-          makeRule (Just elt) loc kind name
-      )
-      annotd
-
 makeRule ∷ (Definitions, Messages, TraceKeys) ⇒ RuleElt → CtLoc → RuleUsage → Name → TcPluginM (Maybe Rule)
 makeRule ruleElt ruleLoc kind name = runMaybeT do
   ruleDef ←
@@ -558,6 +495,19 @@ plugin =
 
 solve ∷ (Dict Definitions, IORef Types, IORef ([Message], [Message])) → EvBindsVar → RuleCts → RuleCts → TcPluginM TcPluginSolveResult
 solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
+  let ?cache = cacheRef
+      ?messages = msgsRef
+      ?traceKeys =
+        [ (key, ctSpan ct)
+        | ct ← givens
+        , TraceTy [StrLitTy key] ← [ctPred ct]
+        ]
+      ?equalities =
+        [ ctEvCoercion (ctEvidence ct)
+        | ct ← givens
+        , getEqPredRole (ctPred ct) == Nominal
+        , isEqPrimPred (ctPred ct)
+        ]
   trace @"Constraints" $
     hang (text "Givens:") 4 (ppr givens)
       $$ hang (text "Wanteds:") 4 (ppr wanteds)
@@ -583,19 +533,67 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
   applyRules evBinds givens'' wanteds rules
  where
-  ?cache = cacheRef
-  ?messages = msgsRef
-  ?traceKeys =
-    [ (key, ctSpan ct)
-    | ct ← givens
-    , TraceTy [StrLitTy key] ← [ctPred ct]
-    ]
-  ?equalities =
-    [ ctEvCoercion (ctEvidence ct)
-    | ct ← givens
-    , getEqPredRole (ctPred ct) == Nominal
-    , isEqPrimPred (ctPred ct)
-    ]
+  findRules givens0 = do
+    ignored ← findIgnored givens0
+    (specifieds, givens') ← findSpecifiedRules givens0
+    defaults ← findDefaultRules
+    -- Specified rules take precedence over default rules. Ignore constraints
+    -- only suppress default rules; explicitly requested rules still apply.
+    pure
+      ( sortOn
+          ruleUsage
+          ( specifieds
+              ++ filter (\rule → (ruleUsage rule, varName (ruleDef rule)) `notElem` ignored) defaults
+          )
+      , givens'
+      )
+   where
+    findIgnored =
+      mapMaybeM \ct → case ctPred ct of
+        IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]] →
+          fmap (kind,) <$> lookupName (ctSpan ct) md var
+        t@(IgnoreTy _) →
+          Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Ignore constraint:" 4 (ppr t))
+        _ → pure Nothing
+
+    findSpecifiedRules cts =
+      partitionEithers
+        <$> traverse
+          ( \ct → case ctPred ct of
+              UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]] →
+                maybe (Right ct) Left
+                  <$> runMaybeT do
+                    name ← MaybeT (lookupName (ctSpan ct) md nm)
+                    rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
+                    casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) (ruleVars rule) args
+                    pure rule{ruleState = MatchState (mkTvSubstPrs (zip (ruleVars rule) args)) casts}
+              t@(UseTy _) →
+                Right ct <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
+              _ → pure (Right ct)
+          )
+          cts
+
+    findDefaultRules = do
+      topEnv ← getTopEnv
+      annEnv ← tcPluginIO (prepareAnnotations topEnv Nothing)
+
+      (gblEnv, _) ← getEnvs
+
+      let annotd =
+            [ (elt, name, kind)
+            | elt ← globalRdrEnvElts (tcg_rdr_env gblEnv)
+            , not (isLocalGRE elt)
+            , let name = gre_name elt
+            , kind ← nub (sort (findAnns deserializeWithData annEnv (NamedTarget name)))
+            ]
+      trace @"Annotations" (ppr annotd)
+
+      mapMaybeM
+        ( \(elt, name, kind) → do
+            loc ← unsafeTcPluginTcM (getCtLocM (OccurrenceOf name) Nothing)
+            makeRule (Just elt) loc kind name
+        )
+        annotd
 
 applyRules ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → RuleCts → RuleCts → RuleList → TcPluginM TcPluginSolveResult
 applyRules evBinds givens wanteds = go
