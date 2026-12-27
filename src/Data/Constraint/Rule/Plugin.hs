@@ -605,15 +605,13 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     , isEqPrimPred (ctPred ct)
     ]
 
-type ApplyResult = Either (TcPluginM TcPluginSolveResult) (TcPluginM TcPluginSolveResult)
-
 applyRules ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → RuleCts → RuleCts → RuleList → TcPluginM TcPluginSolveResult
 applyRules evBinds givens wanteds = go
  where
   go [] = pure (pluginOk [] [])
   go (rule : rules) = do
     env ← unsafeTcPluginTcM tcGetFamInstEnvs
-    case partitionEithers (applyRule env evBinds givens wanteds rule) of
+    case applyRule env evBinds givens wanteds rule of
       (skipped, []) → do
         sequence_ skipped
         trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
@@ -643,26 +641,28 @@ givenGoals = map ((,) <$> equivClass . ctPred <*> ctEvidence)
 castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
 castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 
-applyRule ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ FamInstEnvs → EvBindsVar → RuleCts → RuleCts → Rule → [ApplyResult]
+applyRule ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ FamInstEnvs → EvBindsVar → RuleCts → RuleCts → Rule → ([TcPluginM TcPluginSolveResult], [TcPluginM TcPluginSolveResult])
 applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} =
-  [ Right do
-      (σ', ts) ← foldM step (castedSubst matchState, []) ruleVars
-      evs ← traverse (newWanted (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
-      trace @"Intro" $
-        hang (text "Applying Intro") 4 (ppr rule)
-          $$ text "with"
-            <+> ppr σ'
+  ( []
+  , [ do
+        (σ', ts) ← foldM step (castedSubst matchState, []) ruleVars
+        evs ← traverse (newWanted (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
+        trace @"Intro" $
+          hang (text "Applying Intro") 4 (ppr rule)
+            $$ text "with"
+              <+> ppr σ'
 
-      openEv ← caseDictExpr (mkRuleExpr ruleDef (reverse ts) (map ctEvExpr evs)) Var
-      -- The rule's evidence proves the goal as written, while the match
-      -- connects its canonical form to the wanted; chain the goal's reduction
-      -- and the instantiation's reduction in front of the match's coercion to
-      -- get from written to wanted. Each reduction is reflexive when nothing
-      -- reduces, and 'mkTransCo' then drops it, leaving the old cast.
-      pure (pluginOk [(EvExpr (mkCast openEv (mkSubCo (mkTransCo (mkTransCo (substCo σ' goalCo) instCo) (mkSymCo coe)))), ct)] (map mkNonCanonical evs))
-  | ct ← wanteds
-  , (coe, matchState) ← runStateT (match template' (equivClass (ctPred ct))) ruleState
-  ]
+        openEv ← caseDictExpr (mkRuleExpr ruleDef (reverse ts) (map ctEvExpr evs)) Var
+        -- The rule's evidence proves the goal as written, while the match
+        -- connects its canonical form to the wanted; chain the goal's reduction
+        -- and the instantiation's reduction in front of the match's coercion to
+        -- get from written to wanted. Each reduction is reflexive when nothing
+        -- reduces, and 'mkTransCo' then drops it, leaving the old cast.
+        pure (pluginOk [(EvExpr (mkCast openEv (mkSubCo (mkTransCo (mkTransCo (substCo σ' goalCo) instCo) (mkSymCo coe)))), ct)] (map mkNonCanonical evs))
+    | ct ← wanteds
+    , (coe, matchState) ← runStateT (match template' (equivClass (ctPred ct))) ruleState
+    ]
+  )
  where
   -- Instantiate the template with the typed arguments and canonicalize it, so
   -- that a goal written with a reducible type family over the rule's variables
@@ -680,23 +680,25 @@ applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} =
         t ← mkTyVarTy <$> newFlexiTyVar (substTyAddInScope σ' (varType x))
         pure (extendTvSubstAndInScope σ' x t, t : acc)
 applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} =
-  [ Right do
-      trace @"Deriv" $
-        hang (text "Applying Deriv") 4 (ppr rule)
-          $$ text "with"
-            <+> ppr (castedSubst matchState)
-      cachedExpr ← cachedTerm (dictGoal ruleExpr)
-      openEv ← caseDictExpr ruleExpr Var
-      cachedEv ← caseDictExpr cachedExpr Var
-      emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
-  | not (null wanteds)
-  , (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) ruleState
-  , args ← maybeToList (typeArgs (castedSubst matchState) ruleVars)
-  , let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
-  , not (isCached (dictGoal ruleExpr))
-  ]
+  ( []
+  , [ do
+        trace @"Deriv" $
+          hang (text "Applying Deriv") 4 (ppr rule)
+            $$ text "with"
+              <+> ppr (castedSubst matchState)
+        cachedExpr ← cachedTerm (dictGoal ruleExpr)
+        openEv ← caseDictExpr ruleExpr Var
+        cachedEv ← caseDictExpr cachedExpr Var
+        emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
+    | not (null wanteds)
+    , (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) ruleState
+    , args ← maybeToList (typeArgs (castedSubst matchState) ruleVars)
+    , let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
+    , not (isCached (dictGoal ruleExpr))
+    ]
+  )
 applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
-  successes ++ failures
+  (failures, successes)
  where
   noWanteds = null wanteds
   lhsMatches =
@@ -707,7 +709,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
     ]
   premiseMatches = runStateT (matchAny ruleCts (givenGoals givens))
   successes =
-    [ Right do
+    [ do
         trace @"Simpl" $
           hang (text "Applying Simpl") 4 (ppr rule)
             $$ text "with"
@@ -810,7 +812,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
     , not (isCached goal)
     ]
   failures =
-    [ Left do
+    [ do
         addWarningMessageAt (ctSpan ct) $
           hang
             (hsep ["Rule", quotes (ppr ruleDef), "could not discharge its premises:"])
