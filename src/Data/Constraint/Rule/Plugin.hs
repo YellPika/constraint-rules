@@ -54,24 +54,26 @@ makeDefinitions
   , ''Trace
   ]
 
-makePattern "DictTy" 'dictTyCon
-makePattern "UseTy" 'useClass
-makePattern "IgnoreTy" 'ignoreClass
-makePattern "IntroTy" 'promotedIntroTyCon
-makePattern "DerivTy" 'promotedDerivTyCon
-makePattern "SimplTy" 'promotedSimplTyCon
-makePattern "RuleArgTy" 'promotedRuleArgTyCon
-makePattern "RuleNameTy" 'promotedRuleNameTyCon
-makePattern "RuleSpecTy" 'promotedRuleSpecTyCon
-makePattern "CachedTy" 'cachedClass
-makePattern "CachedExpr" 'cachedVar
-makePattern "TraceTy" 'traceClass
-
-makePattern "EqPrimTy" 'eqPrimTyCon
-makePattern "HEqTy" 'heqTyCon
-makePattern "EqTy" 'eqTyCon
-makePattern "NilTy" 'promotedNilDataCon
-makePattern "ConsTy" 'promotedConsDataCon
+concat
+  <$> sequence
+    [ makePattern "DictTy" 'dictTyCon
+    , makePattern "UseTy" 'useClass
+    , makePattern "IgnoreTy" 'ignoreClass
+    , makePattern "IntroTy" 'promotedIntroTyCon
+    , makePattern "DerivTy" 'promotedDerivTyCon
+    , makePattern "SimplTy" 'promotedSimplTyCon
+    , makePattern "RuleArgTy" 'promotedRuleArgTyCon
+    , makePattern "RuleNameTy" 'promotedRuleNameTyCon
+    , makePattern "RuleSpecTy" 'promotedRuleSpecTyCon
+    , makePattern "CachedTy" 'cachedClass
+    , makePattern "CachedExpr" 'cachedVar
+    , makePattern "TraceTy" 'traceClass
+    , makePattern "EqPrimTy" 'eqPrimTyCon
+    , makePattern "HEqTy" 'heqTyCon
+    , makePattern "EqTy" 'eqTyCon
+    , makePattern "NilTy" 'promotedNilDataCon
+    , makePattern "ConsTy" 'promotedConsDataCon
+    ]
 
 pattern RuleUsageTy ∷ Definitions ⇒ RuleUsage → Type
 pattern RuleUsageTy x ← (isRuleUsageTy → Just x)
@@ -165,7 +167,7 @@ matchEquiv rec (EquivClass ty' _) ty = asum (fmap go ty')
     | Just (c, ts) ← splitTyConApp_maybe ty
     , c == c'
     , length ts == length ts' =
-        mkTransCo coe . mkTyConAppCo Nominal c <$> traverse (uncurry rec) (zip ts' ts)
+        mkTransCo coe . mkTyConAppCo Nominal c <$> zipWithM rec ts' ts
   go (EAtomic t, coe) | eqType t ty = pure coe
   go _ = empty
 
@@ -175,8 +177,6 @@ equivClass = go ?equalities
   go [] t = sing t
   go (eq@(coercionKind → Pair lhs rhs) : eqs) t =
     close eq (go eqs lhs) (go eqs rhs) (go eqs t)
-
-  repr = fst . firstRep
 
   sing ty = EquivClass ((ty', mkNomReflCo ty) :| []) (sing (typeKind ty))
    where
@@ -189,11 +189,11 @@ equivClass = go ?equalities
    where
     merge c@(EquivClass (t :| ts) k) =
       EquivClass
-        (first mergeInst t :| map (first mergeInst) (ts ++ lhs'' ++ rhs''))
+        (fmap (first mergeInst) (t :| (ts ++ lhs'' ++ rhs'')))
         (merge k)
      where
-      clhs = c `containsCo` repr lhs
-      crhs = c `containsCo` repr rhs
+      clhs = c `containsCo` (fst . firstRep) lhs
+      crhs = c `containsCo` (fst . firstRep) rhs
       lhs''
         | Just co' ← crhs
         , Nothing ← clhs =
@@ -244,8 +244,7 @@ match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template
         Nothing → coe
     Nothing → do
       let (t, coe) = firstRep goal
-          σ = matchSubst st
-          σ' = extendTvSubstAndInScope σ x t
+          σ' = extendTvSubstAndInScope (matchSubst st) x t
       put st{matchSubst = σ'}
       kindCo ← match (substTyAddInScope σ' (varType x)) goalKind
       state \st' → (castMatched kindCo t coe, st'{matchCasts = (x, kindCo) : matchCasts st'})
@@ -255,11 +254,11 @@ match template ec = matchEquiv (flip match) ec template
 -- coinciding premises (e.g. @(C a, C a)@) can be discharged from a single
 -- given.
 matchAny ∷ [Type] → [(EquivClass, a)] → StateT MatchState [] [(a, Coercion)]
-matchAny [] _ = pure []
-matchAny (template : templates) goals = do
-  (goal, x) ← lift goals
-  coe ← match template goal
-  ((x, coe) :) <$> matchAny templates goals
+matchAny templates goals =
+  concat <$> forM templates \template → do
+    (goal, x) ← lift goals
+    coe ← match template goal
+    pure [(x, coe)]
 
 data Rule = Rule
   { ruleDef ∷ Var
@@ -609,10 +608,10 @@ applyRules evBinds givens wanteds = go
 -- would leave the other givens unrevised. No result here is ever insoluble,
 -- so that field is simply reset.
 combineResults ∷ [TcPluginSolveResult] → TcPluginSolveResult
-combineResults = foldr combine (pluginOk [] [])
- where
-  combine (TcPluginSolveResult _ solved new) (TcPluginSolveResult _ solved' new') =
-    pluginOk (solved ++ solved') (new ++ new')
+combineResults =
+  foldr
+    (\(TcPluginSolveResult _ solved new) (TcPluginSolveResult _ solved' new') → pluginOk (solved ++ solved') (new ++ new'))
+    (pluginOk [] [])
 
 -- | The givens as goals to match rule premises against, each paired with the
 -- evidence it carries.
