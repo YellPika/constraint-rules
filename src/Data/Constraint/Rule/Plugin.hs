@@ -254,12 +254,13 @@ match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template
       pure case lookup x (matchCasts st) of
         Just kindCo → castMatched kindCo t coe
         Nothing → coe
-    Nothing → do
+    Nothing →
       let (t, coe) = firstRep goal
           σ' = extendTvSubstAndInScope (matchSubst st) x t
-      put st{matchSubst = σ'}
-      kindCo ← match (substTyAddInScope σ' (varType x)) goalKind
-      state \st' → (castMatched kindCo t coe, st'{matchCasts = (x, kindCo) : matchCasts st'})
+       in do
+            put st{matchSubst = σ'}
+            kindCo ← match (substTyAddInScope σ' (varType x)) goalKind
+            state \st' → (castMatched kindCo t coe, st'{matchCasts = (x, kindCo) : matchCasts st'})
 match template ec = matchEquiv (flip match) ec template
 
 -- | Matches templates against the givens without consuming them, so
@@ -419,12 +420,15 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
 -- | Malformed default rules must not break modules that merely import them.
 reportRuleError ∷ Messages ⇒ RuleElt → SrcSpan → SDoc → RuleM a
 reportRuleError ruleElt spn doc = do
-  lift $ case ruleElt of
-    Just _ → do
-      (gblEnv, _) ← getEnvs
-      addWarningMessageAt spn $
-        doc $$ (text "Ignoring this default rule while compiling" <+> ppr (tcg_mod gblEnv))
-    Nothing → addErrorMessageAt spn doc
+  lift $
+    maybe
+      (addErrorMessageAt spn doc)
+      ( const do
+          (gblEnv, _) ← getEnvs
+          addWarningMessageAt spn $
+            doc $$ (text "Ignoring this default rule while compiling" <+> ppr (tcg_mod gblEnv))
+      )
+      ruleElt
   empty
 
 parseRuleType ∷ (Definitions, Messages) ⇒ RuleElt → SrcSpan → Name → Type → RuleM (Vars, Types, Type)
@@ -478,18 +482,18 @@ checkNormalises env = go
 -- rule can be determined by matching the rule.
 checkRuleVars ∷ (Definitions, Messages) ⇒ RuleElt → SrcSpan → Name → RuleUsage → Vars → Types → RuleGoal → RuleM ()
 checkRuleVars _ _ _ Intro _ _ _ = pure ()
-checkRuleVars ruleElt spn name _ vars cts goal = do
-  let
-    -- Include variable kinds so kind-only variables are also considered covered.
-    missing =
-      filter
-        (`notElem` tyCoVarsOfTypesList ((case goal of SimplGoal lhs _ → lhs : cts; _ → cts) ++ map varType vars))
-        vars
+checkRuleVars ruleElt spn name _ vars cts goal =
   if null missing
     then pure ()
     else
       reportRuleError ruleElt spn $
         hang (hsep ["Rule", quotes (ppr name), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing)
+ where
+  -- Include variable kinds so kind-only variables are also considered covered.
+  missing =
+    filter
+      (`notElem` tyCoVarsOfTypesList ((case goal of SimplGoal lhs _ → lhs : cts; _ → cts) ++ map varType vars))
+      vars
 
 checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → Vars → Types → RuleM [(TyVar, Coercion)]
 checkArgs _ _ _ _ [] = pure []
@@ -562,24 +566,9 @@ plugin =
 
 solve ∷ (Dict Definitions, IORef Types, IORef ([Message], [Message])) → EvBindsVar → RuleCts → RuleCts → TcPluginM TcPluginSolveResult
 solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
-  let ?cache = cacheRef
-      ?messages = msgsRef
-      ?traceKeys =
-        [ (key, ctSpan ct)
-        | ct ← givens
-        , TraceTy [StrLitTy key] ← [ctPred ct]
-        ]
-
   trace @"Constraints" $
     hang (text "Givens:") 4 (ppr givens)
       $$ hang (text "Wanteds:") 4 (ppr wanteds)
-
-  let ?equalities =
-        [ ctEvCoercion (ctEvidence ct)
-        | ct ← givens
-        , getEqPredRole (ctPred ct) == Nominal
-        , isEqPrimPred (ctPred ct)
-        ]
 
   trace @"Equalities" $
     ppr (map (\x → hsep [ppr x, "∷", ppr (coercionKind x)]) ?equalities)
@@ -601,6 +590,20 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   trace @"Rules" (ppr rules)
 
   applyRules evBinds givens'' wanteds rules
+ where
+  ?cache = cacheRef
+  ?messages = msgsRef
+  ?traceKeys =
+    [ (key, ctSpan ct)
+    | ct ← givens
+    , TraceTy [StrLitTy key] ← [ctPred ct]
+    ]
+  ?equalities =
+    [ ctEvCoercion (ctEvidence ct)
+    | ct ← givens
+    , getEqPredRole (ctPred ct) == Nominal
+    , isEqPrimPred (ctPred ct)
+    ]
 
 type ApplyResult = Either (TcPluginM TcPluginSolveResult) (TcPluginM TcPluginSolveResult)
 
@@ -610,13 +613,12 @@ applyRules evBinds givens wanteds = go
   go [] = pure (pluginOk [] [])
   go (rule : rules) = do
     env ← unsafeTcPluginTcM tcGetFamInstEnvs
-    let (skipped, applied) = partitionEithers (applyRule env evBinds givens wanteds rule)
-    case applied of
-      [] → do
+    case partitionEithers (applyRule env evBinds givens wanteds rule) of
+      (skipped, []) → do
         sequence_ skipped
         trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
         go rules
-      oks@(_ : _) → do
+      (_, oks@(_ : _)) → do
         unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList (ruleElt rule)))
         combineResults <$> sequenceA oks
 
@@ -725,7 +727,6 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
             -- Every occurrence of @lhs'@ inside @source@ is thereby rewritten
             -- along the rule’s own proof, rather than along an unchecked
             -- fabricated coercion.
-            let (selExpr, coTy) = ruleWitness goal lhs' rhs'
             coVar ← freshCo coTy
             rewrittenExpr ← caseDictExpr ruleExpr \dict →
               Case
@@ -754,7 +755,6 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
             pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
           else do
             openEv ← caseDictExpr ruleExpr Var
-            let (coWanteds, otherWanteds) = partition mentionsCoercionVar wanteds
             baseResult ← emitGivens evBinds ruleLoc [openEv, cachedEv] otherWanteds
             case coWanteds of
               [] → pure baseResult
@@ -764,7 +764,6 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
                 -- the bundle’s own result, so bundling creates a type-level cycle
                 -- that Core Lint rejects. Solve those wanteds directly from the
                 -- rule’s equality witness instead.
-                let (selExpr, coTy) = ruleWitness goal lhs' rhs'
                 coResults ← forM coWanteds \coCt → do
                   coVar ← freshCo coTy
                   -- The wanted's predicate may carry a kind cast on one side
@@ -799,6 +798,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
           source = ctPred ct
           lhs' = substTyAddInScope σ' lhs
           rhs' = substTyAddInScope σ' rhs
+          (selExpr, coTy) = ruleWitness goal lhs' rhs'
           target =
             rewriteType
               (eqType lhs')
@@ -811,8 +811,6 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
     ]
   failures =
     [ Left do
-        let premises = map (substTyAddInScope (castedSubst lhsState)) ruleCts
-            ps = filter (\p → all (\(ec, _) → null (runStateT (match p ec) lhsState)) (givenGoals givens)) premises
         addWarningMessageAt (ctSpan ct) $
           hang
             (hsep ["Rule", quotes (ppr ruleDef), "could not discharge its premises:"])
@@ -821,9 +819,13 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
         pure (pluginOk [] [])
     | not noWanteds
     , (ct, child, lhsState) ← lhsMatches
+    , let premises = map (substTyAddInScope (castedSubst lhsState)) ruleCts
+          ps = filter (\p → all (\(ec, _) → null (runStateT (match p ec) lhsState)) (givenGoals givens)) premises
     , eqType child (ctPred ct)
     , null (premiseMatches lhsState)
     ]
+
+  (coWanteds, otherWanteds) = partition mentionsCoercionVar wanteds
 
   freshCo ty = (`mkCoVar` ty) <$> unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
 
@@ -871,7 +873,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
         x
         (\(_, xj) → kindOf xj)
         ( find
-            (\(tvj, _) → tvj /= tvi && (eqType (varType tvj) (mkTyVarTy tvi) || maybe False (\(_, _, dom, _) → eqType dom (mkTyVarTy tvi)) (splitFunTy_maybe (varType tvj))))
+            (\(tvj, _) → tvj /= tvi && eqType (kindDom (varType tvj)) (mkTyVarTy tvi))
             (zip tvs xs)
         )
 
@@ -940,11 +942,6 @@ emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → R
 emitGivens evBinds loc givens [] =
   pluginOk [] . map mkNonCanonical <$> traverse (newGiven evBinds loc <$> exprType <*> id) givens
 emitGivens _ loc givens wanteds = do
-  let remap (EqPrimTy tys) = HEqTy tys
-      remap t = t
-      unmap (EqPrimTy tys) e = Var (classSCSelId heqClass 0) `mkTyApps` tys `mkApps` [e]
-      unmap _ e = e
-      outputs = map (remap . ctPred) wanteds
   (output, sel) ←
     case outputs of
       [t] → pure (t, const . const)
@@ -969,6 +966,12 @@ emitGivens _ loc givens wanteds = do
       $$ hang (text "Replacing") 4 (ppr (map (\e → hsep [ppr e, "∷", ppr (exprType e)]) evs))
 
   pure (pluginOk (zip (map EvExpr evs) wanteds) [mkNonCanonical ev])
+ where
+  remap (EqPrimTy tys) = HEqTy tys
+  remap t = t
+  unmap (EqPrimTy tys) e = Var (classSCSelId heqClass 0) `mkTyApps` tys `mkApps` [e]
+  unmap _ e = e
+  outputs = map (remap . ctPred) wanteds
 
 pluginOk ∷ [(EvTerm, Ct)] → RuleCts → TcPluginSolveResult
 pluginOk = TcPluginSolveResult []
