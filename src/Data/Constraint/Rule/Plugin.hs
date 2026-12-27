@@ -155,8 +155,8 @@ plugin =
                   (const emptyUFM)
                   \(_, _, ref) → do
                     flags ← unsafeTcPluginTcM getDynFlags
-                    let atStart (srcSpanStart → RealSrcLoc loc _) =
-                          srcLocLine loc == 1 && srcLocCol loc == 1
+                    let atStart (RealSrcSpan loc _) =
+                          srcSpanStartLine loc == 1 && srcSpanStartCol loc == 1
                         atStart _ = False
                         undup =
                           foldr
@@ -473,15 +473,11 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                     -- The superclass selector that extracts the nominal equality witness from a
                     -- rule’s dictionary, instantiated at the rule’s equality types, alongside the
                     -- type of that witness. Supports both @(~)@ and @(~~)@ rule goals.
-                    ruleWitness t l r
-                      | HEqTy _ ← t = mkSel heqClass [typeKind l, typeKind r, l, r]
-                      | otherwise = mkSel eqClass [typeKind l, l, r]
-
-                    -- Instantiate a selector at the given types, returning it alongside the
-                    -- type of the witness it computes.
-                    mkSel cl tys =
-                      let selExpr = Var (classSCSelId cl 0) `mkTyApps` tys
-                       in (selExpr, snd (tcSplitPhiTy (exprType selExpr)))
+                    ruleWitness t l r = (selExpr, snd (tcSplitPhiTy (exprType selExpr)))
+                     where
+                      selExpr
+                        | HEqTy _ ← t = Var (classSCSelId heqClass 0) `mkTyApps` [typeKind l, typeKind r, l, r]
+                        | otherwise = Var (classSCSelId eqClass 0) `mkTyApps` [typeKind l, l, r]
 
                     -- Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
                     -- mirroring the target rewrite above: the result witnesses
