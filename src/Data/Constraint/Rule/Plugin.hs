@@ -3,6 +3,7 @@
 {-# LANGUAGE ConstraintKinds #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE ImplicitParams #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE RecordWildCards #-}
@@ -79,7 +80,7 @@ concat
     ]
 
 pattern RuleUsageTy ∷ Definitions ⇒ RuleUsage → Type
-pattern RuleUsageTy x ← (\t → case t of IntroTy [] → Just Intro; DerivTy [] → Just Deriv; SimplTy [] → Just Simpl; _ → Nothing → Just x)
+pattern RuleUsageTy x ← (\case IntroTy [] → Just Intro; DerivTy [] → Just Deriv; SimplTy [] → Just Simpl; _ → Nothing → Just x)
 
 pattern NumLitTy ∷ Integer → Type
 pattern NumLitTy x ← (isNumLitTy → Just x)
