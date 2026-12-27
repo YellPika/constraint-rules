@@ -749,7 +749,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   -- \| A wildcard local binder, with the argument flag the plugin always uses.
   valBinder = mkWildValBinder ManyTy
 
-  givenGoals cts = map ((,) <$> equivClass . ctPred <*> ctEvidence) cts
+  givenGoals cts = map ((,) <$> equivClass . ctPred <*> ctEvidence) (cts ∷ [Ct])
 
   -- \| Cast evidence along the coercion its goal was reached by.
   castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
@@ -839,7 +839,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     go (EAtomic t, coe) | eqType t ty = pure coe
     go _ = empty
 
-  equivClass input = go ?equalities input
+  equivClass input = go ?equalities (input ∷ Type)
    where
     go [] t = sing t
     go (eq@(coercionKind → Pair lhs rhs) : eqs) t =
