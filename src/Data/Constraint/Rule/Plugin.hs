@@ -164,9 +164,11 @@ plugin =
                               ( \msg@(loc, doc) msgs →
                                   case break ((== showSDoc flags doc) . showSDoc flags . snd) msgs of
                                     (before, msg'@(loc', _) : after) →
-                                      if not (atStart loc || atStart loc' || loc == loc')
-                                        then before ++ msg : msg' : after
-                                        else before ++ msg : after
+                                      before
+                                        ++ msg
+                                        : if atStart loc || atStart loc' || loc == loc'
+                                          then after
+                                          else msg' : after
                                     _ → msgs ++ [msg]
                               )
                               []
