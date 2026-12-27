@@ -253,17 +253,15 @@ match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template
       state \st' → (castMatched kindCo t coe, st'{matchCasts = (x, kindCo) : matchCasts st'})
 match template ec = matchEquiv (flip match) ec template
 
+-- | Matches templates against the givens without consuming them, so
+-- coinciding premises (e.g. @(C a, C a)@) can be discharged from a single
+-- given.
 matchAny ∷ [Type] → [(EquivClass, a)] → StateT MatchState [] [(a, Coercion)]
 matchAny [] _ = pure []
 matchAny (template : templates) goals = do
-  ((goal, x), goals') ← lift (select goals)
+  (goal, x) ← lift goals
   coe ← match template goal
-  ((x, coe) :) <$> matchAny templates goals'
- where
-  -- Premises draw from the givens without consuming them, so coinciding
-  -- premises (e.g. @(C a, C a)@) can be discharged from a single given.
-  select [] = []
-  select xs = [(x, xs) | x ← xs]
+  ((x, coe) :) <$> matchAny templates goals
 
 data Rule = Rule
   { ruleDef ∷ Var
