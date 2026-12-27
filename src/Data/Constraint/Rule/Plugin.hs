@@ -508,17 +508,20 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                     -- the type side, since @typeKind@ gives the whole kind (@k -> Type@) whose
                     -- domain is the kind argument, and @kindCoOf@ on the coercion side, since
                     -- @mkKindCo@ already yields the kind coercion itself.
-                    fixKinds tvs xs kindOf = zipWith f tvs prefix ++ rest
-                     where
-                      (prefix, rest) = splitAt (length tvs) xs
-                      f tvi x =
-                        maybe
-                          x
-                          (\(_, xj) → kindOf xj)
-                          ( find
-                              (\(tvj, _) → tvj /= tvi && eqType (kindDom (varType tvj)) (mkTyVarTy tvi))
-                              (zip tvs xs)
-                          )
+                    fixKinds tvs xs kindOf =
+                      zipWith
+                        ( \tvi x →
+                            maybe
+                              x
+                              (\(_, xj) → kindOf xj)
+                              ( find
+                                  (\(tvj, _) → tvj /= tvi && eqType (kindDom (varType tvj)) (mkTyVarTy tvi))
+                                  (zip tvs xs)
+                              )
+                        )
+                        tvs
+                        xs
+                        ++ drop (length tvs) xs
 
                     children t =
                       t
