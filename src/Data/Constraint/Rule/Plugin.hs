@@ -702,33 +702,31 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
               <+> ppr σ'
         cachedExpr ← cachedTerm goal
         cachedEv ← caseDictExpr cachedExpr Var
-        case getClassPredTys_maybe source of
-          Just _
-            | noWanteds
-            , not (eqType source target) → do
-                -- Unpack the rule’s evidence and cast the original given’s evidence
-                -- by its equality witness, lifted through the structure of the
-                -- constraint. In Core:
-                --
-                --     case ruleExpr of
-                --       Dict dict -> case ruleWitness goal lhs' rhs' dict of
-                --         co -> cast givenExpr (SubCo (liftType (CoVarCo co) lhs' rhs' source))
-                --
-                -- Every occurrence of @lhs'@ inside @source@ is thereby rewritten
-                -- along the rule’s own proof, rather than along an unchecked
-                -- fabricated coercion.
-                Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
-                coVar ← freshCo coTy
-                let castExpr =
-                      mkCast
-                        (ctEvExpr (ctEvidence ct))
-                        (mkSubCo (liftType (mkCoVarCo coVar) lhs' source))
-                rewrittenExpr ← caseDictExpr ruleExpr \dict →
-                  Case (selExpr `mkApps` [Var dict]) coVar target [Alt DEFAULT [] castExpr]
-                ev ← newGiven evBinds (ctLoc ct) target rewrittenExpr
-                cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
-                pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
-          _ → do
+        if isJust (getClassPredTys_maybe source) && noWanteds && not (eqType source target)
+          then do
+            -- Unpack the rule’s evidence and cast the original given’s evidence
+            -- by its equality witness, lifted through the structure of the
+            -- constraint. In Core:
+            --
+            --     case ruleExpr of
+            --       Dict dict -> case ruleWitness goal lhs' rhs' dict of
+            --         co -> cast givenExpr (SubCo (liftType (CoVarCo co) lhs' rhs' source))
+            --
+            -- Every occurrence of @lhs'@ inside @source@ is thereby rewritten
+            -- along the rule’s own proof, rather than along an unchecked
+            -- fabricated coercion.
+            Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
+            coVar ← freshCo coTy
+            let castExpr =
+                  mkCast
+                    (ctEvExpr (ctEvidence ct))
+                    (mkSubCo (liftType (mkCoVarCo coVar) lhs' source))
+            rewrittenExpr ← caseDictExpr ruleExpr \dict →
+              Case (selExpr `mkApps` [Var dict]) coVar target [Alt DEFAULT [] castExpr]
+            ev ← newGiven evBinds (ctLoc ct) target rewrittenExpr
+            cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
+            pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
+          else do
             openEv ← caseDictExpr ruleExpr Var
             let (coWanteds, otherWanteds) = partition mentionsCoercionVar wanteds
             baseResult ← emitGivens evBinds ruleLoc [openEv, cachedEv] otherWanteds
