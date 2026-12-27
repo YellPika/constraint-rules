@@ -69,9 +69,7 @@ gcdNat = evidence (Nat.gcdNat @m @n)
 -- singleton for the condition neither branch can be picked out.
 {-# ANN ifNat Simpl #-}
 ifNat ∷ ∀ b m n. KnownBool b ⇒ Dict (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n))
-ifNat = case isBool @b of
-  IsTrue → Dict
-  IsFalse → Dict
+ifNat = boolCases @b Dict Dict
 
 -- | @KnownOrdering@ for @CmpNat@.
 {-# ANN cmpNat Intro #-}

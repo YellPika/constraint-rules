@@ -13,6 +13,7 @@
 
 module Data.Constraint.Rule.Bool (
   IsBool (IsTrue, IsFalse),
+  boolCases,
   KnownBool (isBool),
   IsOrdering (IsLT, IsEQ, IsGT),
   KnownOrdering (isOrdering),
@@ -55,6 +56,7 @@ class KnownBool b where isBool ∷ IsBool b
 instance KnownBool 'True where isBool = IsTrue
 instance KnownBool 'False where isBool = IsFalse
 
+-- | Dispatch on a promoted 'Bool' through its 'KnownBool' singleton.
 boolCases ∷ ∀ b r. KnownBool b ⇒ (b ~ 'True ⇒ r) → (b ~ 'False ⇒ r) → r
 boolCases t f = case isBool @b of
   IsTrue → t
