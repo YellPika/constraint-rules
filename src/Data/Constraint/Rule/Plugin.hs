@@ -296,11 +296,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                     , [ do
                           (σ', ts) ← foldM step (castedSubst matchState, []) ruleVars
                           evs ← traverse (newWanted (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
-                          trace @"Intro"
-                            ( hang (text "Applying Intro") 4 (ppr rule)
-                                $$ text "with"
-                                  <+> ppr σ'
-                            )
+                          trace @"Intro" (applying "Intro" σ')
 
                           openEv ← caseDictExpr (mkRuleExpr ruleDef (reverse ts) (map ctEvExpr evs)) Var
                           -- The rule's evidence proves the goal as written, while the match
@@ -316,11 +312,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                 DerivGoal _ →
                   ( []
                   , [ do
-                        trace @"Deriv"
-                          ( hang (text "Applying Deriv") 4 (ppr rule)
-                              $$ text "with"
-                                <+> ppr (castedSubst matchState)
-                          )
+                        trace @"Deriv" (applying "Deriv" (castedSubst matchState))
                         cachedExpr ← cachedTerm (dictGoal ruleExpr)
                         openEv ← caseDictExpr ruleExpr Var
                         cachedEv ← caseDictExpr cachedExpr Var
@@ -344,11 +336,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                     premiseMatches = runStateT (matchAny ruleCts (givenGoals givens''))
                     successes =
                       [ do
-                          trace @"Simpl"
-                            ( hang (text "Applying Simpl") 4 (ppr rule)
-                                $$ text "with"
-                                  <+> ppr σ'
-                            )
+                          trace @"Simpl" (applying "Simpl" σ')
                           cachedExpr ← cachedTerm goal
                           cachedEv ← caseDictExpr cachedExpr Var
                           if isJust (getClassPredTys_maybe source) && noWanteds && not (eqType source target)
@@ -555,6 +543,10 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
           else do
             unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList ruleElt))
             combineResults <$> sequenceA oks
+       where
+        applying label with =
+          hang (text ("Applying " ++ label)) 4 (ppr rule)
+            $$ text "with" <+> ppr with
   loopRules rules
  where
   makeRule ruleElt ruleLoc kind name = runMaybeT do
