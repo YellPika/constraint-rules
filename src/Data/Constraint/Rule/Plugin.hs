@@ -406,6 +406,28 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
   checkRuleVars ruleElt spn name kind ruleVars ruleCts ruleGoal
   pure Rule{ruleState = MatchState emptySubst [], ..}
  where
+  parseRuleType _ _ _ (tcSplitForAllTyVars → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
+  parseRuleType ruleElt' spn' name' t =
+    reportRuleError ruleElt' spn' $
+      hang "Malformatted Use constraint:" 4 (hsep [ppr name', "∷", ppr t])
+
+  -- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
+  -- that a goal written with a reducible type family can match an already
+  -- reduced wanted, and keeps the nominal reduction coercion to cast the rule's
+  -- evidence along. That coercion is reflexive when nothing reduces, and
+  -- 'mkTransCo' then drops it from the cast. The reduction is bounded: a goal
+  -- whose type family instances do not terminate within the step budget is
+  -- treated as inert rather than hanging compilation.
+  parseRuleGoal _ _ _ Intro ct = do
+    env ← lift (unsafeTcPluginTcM tcGetFamInstEnvs)
+    maybe empty (\(Reduction co ct') → pure (IntroGoal ct' co)) (boundedNormalise env ct)
+  parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
+  parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
+  parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
+  parseRuleGoal ruleElt' spn' name' kind' goal =
+    reportRuleError ruleElt' spn' $
+      hang (hsep ["Rule", quotes (ppr name'), "has invalid", ppr kind', "goal:"]) 4 (ppr goal)
+
   -- Uses the definition site for imported default rules, falling back to the
   -- current source location when that span is unavailable (for example, for
   -- rules from external packages). Explicit rule requests use the request site.
@@ -430,30 +452,6 @@ reportRuleError ruleElt spn doc = do
       )
       ruleElt
   empty
-
-parseRuleType ∷ (Definitions, Messages) ⇒ RuleElt → SrcSpan → Name → Type → RuleM (Vars, Types, Type)
-parseRuleType _ _ _ (tcSplitForAllTyVars → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
-parseRuleType ruleElt spn name t =
-  reportRuleError ruleElt spn $
-    hang "Malformatted Use constraint:" 4 (hsep [ppr name, "∷", ppr t])
-
-parseRuleGoal ∷ (Definitions, Messages) ⇒ RuleElt → SrcSpan → Name → RuleUsage → Type → RuleM RuleGoal
--- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
--- that a goal written with a reducible type family can match an already
--- reduced wanted, and keeps the nominal reduction coercion to cast the rule's
--- evidence along. That coercion is reflexive when nothing reduces, and
--- 'mkTransCo' then drops it from the cast. The reduction is bounded: a goal
--- whose type family instances do not terminate within the step budget is
--- treated as inert rather than hanging compilation.
-parseRuleGoal _ _ _ Intro ct = do
-  env ← lift (unsafeTcPluginTcM tcGetFamInstEnvs)
-  maybe empty (\(Reduction co ct') → pure (IntroGoal ct' co)) (boundedNormalise env ct)
-parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
-parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
-parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
-parseRuleGoal ruleElt spn name kind goal =
-  reportRuleError ruleElt spn $
-    hang (hsep ["Rule", quotes (ppr name), "has invalid", ppr kind, "goal:"]) 4 (ppr goal)
 
 -- | Canonicalizes a type with 'normaliseType', provided a bounded structural
 -- traversal first establishes that reducing its type family applications
