@@ -60,5 +60,5 @@ pluginWarnAt ∷ SrcSpan → SDoc → TcPluginM ()
 pluginWarnAt spn doc =
   unsafeTcPluginTcM do
     ctx ← GHC.getNamePprCtx
-    GHC.addMessages . singleMessage $
-      MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)
+    GHC.addMessages
+      (singleMessage (MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)))
