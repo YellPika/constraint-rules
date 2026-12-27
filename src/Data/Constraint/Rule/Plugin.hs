@@ -40,13 +40,7 @@ import qualified GHC.Data.Strict as Strict
 import GHC.Definitions.TH
 import GHC.TypeLits
 
-type RuleCts = [Ct]
-
 type Types = [Type]
-
-type Vars = [Var]
-
-type RuleElt = Maybe GlobalRdrElt
 
 makeDefinitions
   [ ''Dict
@@ -111,10 +105,6 @@ isRuleArgListTy (ConsTy [_, RuleArgTy [_, x], xs]) = (x :) <$> isRuleArgListTy x
 isRuleArgListTy _ = Nothing
 
 type Message = (SrcSpan, SDoc)
-type Messages = ?messages ∷ IORef ([Message], [Message])
-
-type TraceKeys = (?traceKeys ∷ [(FastString, SrcSpan)])
-
 data EquivClass = EquivClass (NonEmpty (EquivInst, Coercion)) EquivClass
 
 data EquivInst
@@ -134,11 +124,11 @@ data MatchState = MatchState
 data Rule = Rule
   { ruleDef ∷ Var
   , ruleState ∷ MatchState
-  , ruleVars ∷ Vars
+  , ruleVars ∷ [Var]
   , ruleCts ∷ Types
   , ruleGoal ∷ RuleGoal
   , ruleLoc ∷ CtLoc
-  , ruleElt ∷ RuleElt
+  , ruleElt ∷ Maybe GlobalRdrElt
   }
 
 instance Outputable Rule where
@@ -213,7 +203,7 @@ plugin =
     traverse_ (\(spn, doc) → unsafeTcPluginTcM (addErrAt spn (pluginDiagnostic ErrorWithoutFlag doc))) (undup errs)
     traverse_ (uncurry pluginWarnAt) (undup warns)
 
-solve ∷ (Dict Definitions, IORef Types, IORef ([Message], [Message])) → EvBindsVar → RuleCts → RuleCts → TcPluginM TcPluginSolveResult
+solve ∷ (Dict Definitions, IORef Types, IORef ([Message], [Message])) → EvBindsVar → [Ct] → [Ct] → TcPluginM TcPluginSolveResult
 solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   let ?cache = cacheRef
       ?messages = msgsRef
@@ -931,5 +921,5 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   addWarningMessageAt spn doc =
     tcPluginIO (modifyIORef' ?messages (second ((spn, doc) :)))
 
-  trace ∷ ∀ key. (KnownSymbol key, Messages, TraceKey key, TraceKeys) ⇒ SDoc → TcPluginM ()
+  trace ∷ ∀ key. ((?messages ∷ IORef ([Message], [Message])), (?traceKeys ∷ [(FastString, SrcSpan)]), KnownSymbol key, TraceKey key) ⇒ SDoc → TcPluginM ()
   trace doc = traverse_ (`addWarningMessageAt` doc) (lookup (fsLit (symbolVal (Proxy @key))) ?traceKeys)
