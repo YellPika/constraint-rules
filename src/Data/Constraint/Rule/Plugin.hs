@@ -709,7 +709,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
             -- Every occurrence of @lhs'@ inside @source@ is thereby rewritten
             -- along the rule’s own proof, rather than along an unchecked
             -- fabricated coercion.
-            Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
+            let (selExpr, coTy) = ruleWitness goal lhs' rhs'
             coVar ← freshCo coTy
             rewrittenExpr ← caseDictExpr ruleExpr \dict →
               Case
@@ -748,7 +748,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
                 -- the bundle’s own result, so bundling creates a type-level cycle
                 -- that Core Lint rejects. Solve those wanteds directly from the
                 -- rule’s equality witness instead.
-                Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
+                let (selExpr, coTy) = ruleWitness goal lhs' rhs'
                 coResults ← forM coWanteds \coCt → do
                   coVar ← freshCo coTy
                   -- The wanted's predicate may carry a kind cast on one side
@@ -814,15 +814,15 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
   -- The superclass selector that extracts the nominal equality witness from a
   -- rule’s dictionary, instantiated at the rule’s equality types, alongside the
   -- type of that witness. Supports both @(~)@ and @(~~)@ rule goals.
-  ruleWitness (HEqTy _) l r = mkSel heqClass [typeKind l, typeKind r, l, r]
-  ruleWitness (EqTy _) l r = mkSel eqClass [typeKind l, l, r]
-  ruleWitness _ _ _ = Nothing
+  ruleWitness t l r
+    | HEqTy _ ← t = mkSel heqClass [typeKind l, typeKind r, l, r]
+    | otherwise = mkSel eqClass [typeKind l, l, r]
 
   -- Instantiate a selector at the given types, returning it alongside the
   -- type of the witness it computes.
   mkSel cl tys =
     let selExpr = Var (classSCSelId cl 0) `mkTyApps` tys
-     in Just (selExpr, snd (tcSplitPhiTy (exprType selExpr)))
+     in (selExpr, snd (tcSplitPhiTy (exprType selExpr)))
 
   -- Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
   -- mirroring the target rewrite above: the result witnesses
