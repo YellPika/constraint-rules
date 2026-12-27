@@ -262,8 +262,7 @@ matchAny templates goals =
 
 data Rule = Rule
   { ruleDef ∷ Var
-  , ruleArgs ∷ Subst
-  , ruleCasts ∷ [(TyVar, Coercion)]
+  , ruleState ∷ MatchState
   , ruleVars ∷ [Var]
   , ruleCts ∷ [Type]
   , ruleGoal ∷ RuleGoal
@@ -275,7 +274,7 @@ instance Outputable Rule where
   ppr Rule{..} =
     hsep
       [ ppr ruleDef
-      , ppr [(var, t) | var ← ruleVars, Just t ← [lookupTyVar ruleArgs var]]
+      , ppr [(var, t) | var ← ruleVars, Just t ← [lookupTyVar (matchSubst ruleState) var]]
       , "∷"
       , "∀"
       , ppr ruleVars
@@ -344,7 +343,7 @@ findSpecifiedRules cts =
                 name ← MaybeT (lookupName (ctSpan ct) md nm)
                 rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
                 casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) (ruleVars rule) args
-                pure rule{ruleArgs = mkTvSubstPrs (zip (ruleVars rule) args), ruleCasts = casts}
+                pure rule{ruleState = MatchState (mkTvSubstPrs (zip (ruleVars rule) args)) casts}
           t@(UseTy _) →
             Right ct <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
           _ → pure (Right ct)
@@ -392,7 +391,7 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
   (ruleVars, ruleCts, goalTy) ← parseRuleType ruleElt spn name (varType ruleDef)
   ruleGoal ← parseRuleGoal ruleElt spn name kind goalTy
   checkRuleVars ruleElt spn name kind ruleVars ruleCts ruleGoal
-  pure Rule{ruleArgs = emptySubst, ruleCasts = [], ..}
+  pure Rule{ruleState = MatchState emptySubst [], ..}
  where
   -- Uses the definition site for imported default rules, falling back to the
   -- current source location when that span is unavailable (for example, for
@@ -647,14 +646,14 @@ applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} =
   -- that a goal written with a reducible type family over the rule's variables
   -- reduces once those variables are instantiated. Without this the template
   -- stays stuck at its declaration-site form and never matches the wanted.
-  let instTemplate = substTyAddInScope (castedSubst (MatchState ruleArgs ruleCasts)) template
+  let instTemplate = substTyAddInScope (castedSubst ruleState) template
       (template', instCo) =
         maybe
           (instTemplate, mkNomReflCo instTemplate)
           (\(Reduction co t) → (t, co))
           (boundedNormalise env instTemplate)
   , ct ← wanteds
-  , (coe, matchState) ← runStateT (match template' (equivClass (ctPred ct))) (MatchState ruleArgs ruleCasts)
+  , (coe, matchState) ← runStateT (match template' (equivClass (ctPred ct))) ruleState
   ]
  where
   step (σ', acc) x
@@ -673,7 +672,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} =
       cachedEv ← caseDictExpr cachedExpr Var
       emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
   | not (null wanteds)
-  , (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) (MatchState ruleArgs ruleCasts)
+  , (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) ruleState
   , args ← maybeToList (typeArgs (castedSubst matchState) ruleVars)
   , let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
   , not (isCached (dictGoal ruleExpr))
@@ -686,7 +685,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
     [ (ct, child, lhsState)
     | ct ← if noWanteds then givens else wanteds
     , child ← children (ctPred ct)
-    , lhsState ← execStateT (match lhs (equivClass child)) (MatchState ruleArgs ruleCasts)
+    , lhsState ← execStateT (match lhs (equivClass child)) ruleState
     ]
   premiseMatches = runStateT (matchAny ruleCts (givenGoals givens))
   successes =
