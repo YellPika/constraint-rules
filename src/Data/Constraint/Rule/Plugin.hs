@@ -748,6 +748,12 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       | Just (ty', _) ← splitCastTy_maybe ty = go budget ty'
       | otherwise = pure budget
 
+  -- \| A local binder, with the argument flag the plugin always uses.
+  localId = flip mkLocalId ManyTy
+
+  -- \| A wildcard local binder, with the argument flag the plugin always uses.
+  valBinder = mkWildValBinder ManyTy
+
   givenGoals ∷ Equalities ⇒ RuleCts → [(EquivClass, CtEvidence)]
   givenGoals = map ((,) <$> equivClass . ctPred <*> ctEvidence)
 

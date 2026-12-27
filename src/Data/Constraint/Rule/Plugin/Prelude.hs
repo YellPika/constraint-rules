@@ -4,11 +4,9 @@
 module Data.Constraint.Rule.Plugin.Prelude (
   module GHC,
   ctSpan,
-  localId,
   pluginDiagnostic,
   pluginWarnAt,
   srcSpanOf,
-  valBinder,
 ) where
 
 import GHC.Builtin.Types.Prim as GHC
@@ -67,14 +65,6 @@ pluginWarnAt spn doc =
     ctx ← GHC.getNamePprCtx
     GHC.addMessages . singleMessage $
       MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)
-
--- | A local binder, with the argument flag the plugin always uses.
-localId ∷ Name → Type → Var
-localId = flip GHC.mkLocalId ManyTy
-
--- | A wildcard local binder, with the argument flag the plugin always uses.
-valBinder ∷ Type → Var
-valBinder = GHC.mkWildValBinder ManyTy
 
 -- | The source span of a constraint location.
 srcSpanOf ∷ CtLoc → SrcSpan
