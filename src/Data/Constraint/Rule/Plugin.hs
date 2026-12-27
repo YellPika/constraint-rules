@@ -39,6 +39,18 @@ import GHC.Core.TyCo.Rep (UnivCoProvenance (PluginProv))
 import GHC.Definitions.TH
 import GHC.TypeLits
 
+type RuleCts = [Ct]
+
+type Types = [Type]
+
+type Vars = [Var]
+
+type RuleElt = Maybe GlobalRdrElt
+
+type RuleM = MaybeT TcPluginM
+
+type RuleReporter = SrcSpan → SDoc → TcPluginM ()
+
 makeDefinitions
   [ ''Dict
   , ''Use
@@ -93,15 +105,15 @@ pattern StrLitTy ∷ FastString → Type
 pattern StrLitTy x ← (isStrLitTy → Just x)
 
 -- | A type-level list of rule arguments, as it appears in a @Use@ constraint.
-pattern RuleArgListTy ∷ Definitions ⇒ [Type] → Type
+pattern RuleArgListTy ∷ Definitions ⇒ Types → Type
 pattern RuleArgListTy xs ← (isRuleArgListTy → Just xs)
 
-isRuleArgListTy ∷ Definitions ⇒ Type → Maybe [Type]
+isRuleArgListTy ∷ Definitions ⇒ Type → Maybe Types
 isRuleArgListTy (NilTy [_]) = Just []
 isRuleArgListTy (ConsTy [_, RuleArgTy [_, x], xs]) = (x :) <$> isRuleArgListTy xs
 isRuleArgListTy _ = Nothing
 
-type Cache = (?cache ∷ IORef [Type])
+type Cache = (?cache ∷ IORef Types)
 
 cachedTerm ∷ (Cache, Definitions) ⇒ Type → TcPluginM EvExpr
 cachedTerm t =
@@ -111,18 +123,19 @@ cachedTerm t =
         cache ← readIORef ?cache
         maybe (length cache <$ writeIORef ?cache (cache ++ [t])) pure (findIndex (eqType t) cache)
 
-type CachedSet = (Cache, ?cached ∷ [Type])
+type CachedSet = (Cache, ?cached ∷ Types)
 
 isCached ∷ CachedSet ⇒ Type → Bool
 isCached t = any (eqType t) ?cached
 
-type Messages = ?messages ∷ IORef ([(SrcSpan, SDoc)], [(SrcSpan, SDoc)])
+type Message = (SrcSpan, SDoc)
+type Messages = ?messages ∷ IORef ([Message], [Message])
 
-addErrorMessageAt ∷ Messages ⇒ SrcSpan → SDoc → TcPluginM ()
+addErrorMessageAt ∷ Messages ⇒ RuleReporter
 addErrorMessageAt spn doc =
   tcPluginIO (modifyIORef' ?messages (first ((spn, doc) :)))
 
-addWarningMessageAt ∷ Messages ⇒ SrcSpan → SDoc → TcPluginM ()
+addWarningMessageAt ∷ Messages ⇒ RuleReporter
 addWarningMessageAt spn doc =
   tcPluginIO (modifyIORef' ?messages (second ((spn, doc) :)))
 
@@ -253,7 +266,7 @@ match template ec = matchEquiv (flip match) ec template
 -- | Matches templates against the givens without consuming them, so
 -- coinciding premises (e.g. @(C a, C a)@) can be discharged from a single
 -- given.
-matchAny ∷ [Type] → [(EquivClass, a)] → StateT MatchState [] [(a, Coercion)]
+matchAny ∷ Types → [(EquivClass, a)] → StateT MatchState [] [(a, Coercion)]
 matchAny templates goals =
   concat <$> forM templates \template → do
     (goal, x) ← lift goals
@@ -263,11 +276,11 @@ matchAny templates goals =
 data Rule = Rule
   { ruleDef ∷ Var
   , ruleState ∷ MatchState
-  , ruleVars ∷ [Var]
-  , ruleCts ∷ [Type]
+  , ruleVars ∷ Vars
+  , ruleCts ∷ Types
   , ruleGoal ∷ RuleGoal
   , ruleLoc ∷ CtLoc
-  , ruleElt ∷ Maybe GlobalRdrElt
+  , ruleElt ∷ RuleElt
   }
 
 instance Outputable Rule where
@@ -307,7 +320,7 @@ instance Outputable RuleGoal where
   ppr (DerivGoal goal) = hsep [ppr goal, "(Deriv)"]
   ppr (SimplGoal lhs rhs) = hsep [ppr lhs, "~", ppr rhs, "(Simpl)"]
 
-findRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
+findRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ RuleCts → TcPluginM ([Rule], RuleCts)
 findRules givens = do
   ignored ← findIgnored givens
   (specifieds, givens') ← findSpecifiedRules givens
@@ -323,7 +336,7 @@ findRules givens = do
     , givens'
     )
 
-findIgnored ∷ (Definitions, Equalities, Messages) ⇒ [Ct] → TcPluginM [(RuleUsage, Name)]
+findIgnored ∷ (Definitions, Equalities, Messages) ⇒ RuleCts → TcPluginM [(RuleUsage, Name)]
 findIgnored =
   mapMaybeM \ct → case ctPred ct of
     IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]] →
@@ -332,7 +345,7 @@ findIgnored =
       Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Ignore constraint:" 4 (ppr t))
     _ → pure Nothing
 
-findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
+findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ RuleCts → TcPluginM ([Rule], RuleCts)
 findSpecifiedRules cts =
   partitionEithers
     <$> traverse
@@ -373,7 +386,7 @@ findDefaultRules = do
     )
     annotd
 
-makeRule ∷ (Definitions, Messages, TraceKeys) ⇒ Maybe GlobalRdrElt → CtLoc → RuleUsage → Name → TcPluginM (Maybe Rule)
+makeRule ∷ (Definitions, Messages, TraceKeys) ⇒ RuleElt → CtLoc → RuleUsage → Name → TcPluginM (Maybe Rule)
 makeRule ruleElt ruleLoc kind name = runMaybeT do
   ruleDef ←
     MaybeT
@@ -404,7 +417,7 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
   ruleSpan Nothing loc _ = pure (srcSpanOf loc)
 
 -- | Malformed default rules must not break modules that merely import them.
-reportRuleError ∷ Messages ⇒ Maybe GlobalRdrElt → SrcSpan → SDoc → MaybeT TcPluginM a
+reportRuleError ∷ Messages ⇒ RuleElt → SrcSpan → SDoc → RuleM a
 reportRuleError ruleElt spn doc = do
   lift $ case ruleElt of
     Just _ → do
@@ -414,13 +427,13 @@ reportRuleError ruleElt spn doc = do
     Nothing → addErrorMessageAt spn doc
   empty
 
-parseRuleType ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → Type → MaybeT TcPluginM ([Var], [Type], Type)
+parseRuleType ∷ (Definitions, Messages) ⇒ RuleElt → SrcSpan → Name → Type → RuleM (Vars, Types, Type)
 parseRuleType _ _ _ (tcSplitForAllTyVars → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
 parseRuleType ruleElt spn name t =
   reportRuleError ruleElt spn $
     hang "Malformatted Use constraint:" 4 (hsep [ppr name, "∷", ppr t])
 
-parseRuleGoal ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → RuleUsage → Type → MaybeT TcPluginM RuleGoal
+parseRuleGoal ∷ (Definitions, Messages) ⇒ RuleElt → SrcSpan → Name → RuleUsage → Type → RuleM RuleGoal
 -- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
 -- that a goal written with a reducible type family can match an already
 -- reduced wanted, and keeps the nominal reduction coercion to cast the rule's
@@ -463,7 +476,7 @@ checkNormalises env = go
 
 -- | Ensures that every quantified variable of a derivation or simplification
 -- rule can be determined by matching the rule.
-checkRuleVars ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → RuleUsage → [Var] → [Type] → RuleGoal → MaybeT TcPluginM ()
+checkRuleVars ∷ (Definitions, Messages) ⇒ RuleElt → SrcSpan → Name → RuleUsage → Vars → Types → RuleGoal → RuleM ()
 checkRuleVars _ _ _ Intro _ _ _ = pure ()
 checkRuleVars ruleElt spn name _ vars cts goal = do
   let
@@ -476,7 +489,7 @@ checkRuleVars ruleElt spn name _ vars cts goal = do
     $ reportRuleError ruleElt spn
     $ hang (hsep ["Rule", quotes (ppr name), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing)
 
-checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → [Var] → [Type] → MaybeT TcPluginM [(TyVar, Coercion)]
+checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → Vars → Types → RuleM [(TyVar, Coercion)]
 checkArgs _ _ _ _ [] = pure []
 checkArgs spn _ t [] _ =
   ( lift . addErrorMessageAt spn $
@@ -544,7 +557,7 @@ plugin =
     traverse_ (uncurry pluginErrorAt) (undup errs)
     traverse_ (uncurry pluginWarnAt) (undup warns)
 
-solve ∷ (Dict Definitions, IORef [Type], IORef ([(SrcSpan, SDoc)], [(SrcSpan, SDoc)])) → EvBindsVar → [Ct] → [Ct] → TcPluginM TcPluginSolveResult
+solve ∷ (Dict Definitions, IORef Types, IORef ([Message], [Message])) → EvBindsVar → RuleCts → RuleCts → TcPluginM TcPluginSolveResult
 solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   let ?cache = cacheRef
       ?messages = msgsRef
@@ -588,7 +601,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
 type ApplyResult = (Bool, TcPluginM TcPluginSolveResult)
 
-applyRules ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → [Ct] → [Ct] → [Rule] → TcPluginM TcPluginSolveResult
+applyRules ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → RuleCts → RuleCts → [Rule] → TcPluginM TcPluginSolveResult
 applyRules evBinds givens wanteds = go
  where
   go [] = pure (pluginOk [] [])
@@ -618,14 +631,14 @@ combineResults =
 
 -- | The givens as goals to match rule premises against, each paired with the
 -- evidence it carries.
-givenGoals ∷ Equalities ⇒ [Ct] → [(EquivClass, CtEvidence)]
+givenGoals ∷ Equalities ⇒ RuleCts → [(EquivClass, CtEvidence)]
 givenGoals = map ((,) <$> equivClass . ctPred <*> ctEvidence)
 
 -- | Cast evidence along the coercion its goal was reached by.
 castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
 castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 
-applyRule ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ FamInstEnvs → EvBindsVar → [Ct] → [Ct] → Rule → [ApplyResult]
+applyRule ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ FamInstEnvs → EvBindsVar → RuleCts → RuleCts → Rule → [ApplyResult]
 applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} =
   [ (True,) do
       (σ', ts) ← foldM step (castedSubst matchState, []) ruleVars
@@ -890,7 +903,7 @@ kindCoOf dependent
   lhsKindArg = kindDom (typeKind (coercionLKind dependent))
   rhsKindArg = kindDom (typeKind (coercionRKind dependent))
 
-mkRuleExpr ∷ Var → [Type] → [EvExpr] → CoreExpr
+mkRuleExpr ∷ Var → Types → [EvExpr] → CoreExpr
 mkRuleExpr ruleDef args evs =
   Var ruleDef
     `mkTyApps` args
@@ -911,7 +924,7 @@ caseDictExpr dictExpr body = do
   (dictTc, [goal]) = splitTyConApp (exprType dictExpr)
   [dictDataCon] = tyConDataCons dictTc
 
-typeArgs ∷ Subst → [Var] → Maybe [Type]
+typeArgs ∷ Subst → Vars → Maybe Types
 typeArgs = traverse . lookupTyVar
 
 -- | Does the constraint’s predicate mention a coercion-typed variable? Used to
@@ -919,7 +932,7 @@ typeArgs = traverse . lookupTyVar
 mentionsCoercionVar ∷ Ct → Bool
 mentionsCoercionVar = any (isCoVarType . varType) . tyCoVarsOfTypeList . ctPred
 
-emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → [Ct] → TcPluginM TcPluginSolveResult
+emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → RuleCts → TcPluginM TcPluginSolveResult
 emitGivens evBinds loc givens [] =
   pluginOk [] . map mkNonCanonical <$> traverse (newGiven evBinds loc <$> exprType <*> id) givens
 emitGivens _ loc givens wanteds = do
@@ -953,5 +966,5 @@ emitGivens _ loc givens wanteds = do
 
   pure (pluginOk (zip (map EvExpr evs) wanteds) [mkNonCanonical ev])
 
-pluginOk ∷ [(EvTerm, Ct)] → [Ct] → TcPluginSolveResult
+pluginOk ∷ [(EvTerm, Ct)] → RuleCts → TcPluginSolveResult
 pluginOk = TcPluginSolveResult []
