@@ -701,9 +701,10 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
               <+> ppr σ'
         cachedExpr ← cachedTerm goal
         cachedEv ← caseDictExpr cachedExpr Var
-        case (noWanteds, getClassPredTys_maybe source) of
-          (True, Just _)
-            | not (eqType source target) → do
+        case getClassPredTys_maybe source of
+          Just _
+            | noWanteds
+            , not (eqType source target) → do
                 -- Unpack the rule’s evidence and cast the original given’s evidence
                 -- by its equality witness, lifted through the structure of the
                 -- constraint. In Core:
