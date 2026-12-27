@@ -29,5 +29,5 @@ class Cached (s ∷ Nat)
 
 -- | Evidence for 'Cached', whose value is irrelevant because 'Cached' has no
 -- methods. Do not call it.
-cached ∷ ∀ (s ∷ Nat). Dict (Cached s)
+cached ∷ Dict (Cached s)
 cached = unsafeCoerce (Dict ∷ Dict ())

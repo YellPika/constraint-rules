@@ -39,11 +39,11 @@ import Unsafe.Coerce
 
 {-# ANN plusNat Intro #-}
 plusNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m + n))
-plusNat = evidence (Nat.plusNat @m @n)
+plusNat = evidence (Nat.plusNat @m)
 
 {-# ANN minusNat Intro #-}
 minusNat ∷ ∀ m n. (KnownNat m, KnownNat n, n <= m) ⇒ Dict (KnownNat (m - n))
-minusNat = evidence (Nat.minusNat @m @n)
+minusNat = evidence (Nat.minusNat @m)
 
 {-# ANN timesNat Intro #-}
 timesNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m * n))
