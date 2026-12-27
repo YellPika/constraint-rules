@@ -32,7 +32,7 @@ import Data.Either (partitionEithers)
 import Data.Foldable (traverse_)
 import qualified Data.Functor as Functor
 import Data.IORef
-import Data.List (find, findIndex, nub, sort, sortOn)
+import Data.List (find, findIndex, nub, partition, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), head, toList)
 import Data.Proxy
 import GHC.Core.TyCo.Rep (UnivCoProvenance (PluginProv))
@@ -729,8 +729,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
                 pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
           _ → do
             openEv ← caseDictExpr ruleExpr Var
-            let coWanteds = filter mentionsCoercionVar wanteds
-                otherWanteds = filter (not . mentionsCoercionVar) wanteds
+            let (coWanteds, otherWanteds) = partition mentionsCoercionVar wanteds
             baseResult ← emitGivens evBinds ruleLoc [openEv, cachedEv] otherWanteds
             case coWanteds of
               [] → pure baseResult
