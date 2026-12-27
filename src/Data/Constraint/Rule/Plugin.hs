@@ -108,9 +108,7 @@ cachedTerm t =
     <$> tcPluginIO
       do
         cache ← readIORef ?cache
-        case findIndex (eqType t) cache of
-          Just i → pure i
-          Nothing → length cache <$ writeIORef ?cache (cache ++ [t])
+        maybe (length cache <$ writeIORef ?cache (cache ++ [t])) pure (findIndex (eqType t) cache)
 
 type CachedSet = (Cache, ?cached ∷ [Type])
 
