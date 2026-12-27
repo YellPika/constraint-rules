@@ -731,7 +731,31 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
                 pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
           _ → do
             openEv ← caseDictExpr ruleExpr Var
-            emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
+            let coWanteds = filter mentionsCoercionVar wanteds
+                otherWanteds = filter (not . mentionsCoercionVar) wanteds
+            baseResult ← emitGivens evBinds ruleLoc [openEv, cachedEv] otherWanteds
+            case coWanteds of
+              [] → pure baseResult
+              _ → do
+                -- Wanted evidence that mentions a solver coercion hole cannot be
+                -- bundled with the remaining wanteds: the hole is extracted from
+                -- the bundle’s own result, so bundling creates a type-level cycle
+                -- that Core Lint rejects. Solve those wanteds directly from the
+                -- rule’s equality witness instead.
+                Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
+                coResults ← forM coWanteds \coCt → do
+                  coName ← unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
+                  let coVar = mkCoVar coName coTy
+                      -- The wanted's predicate may carry a kind cast on one side
+                      -- (e.g. @Foo Int ~# (Ugly Int |> Sym co@) that the rule's own
+                      -- @lhs'@/@rhs'@ do not, so the witness's type is not literally
+                      -- the wanted's. Bridge the two with a plugin-provenance
+                      -- coercion, as 'kindCoOf' does for kind arguments. The cast
+                      -- lives in the @Case@ body, where @coVar@ is in scope.
+                      castCo = mkUnivCo (PluginProv "constraint-rules") Representational coTy (ctPred coCt)
+                      coExpr = Case (selExpr `mkApps` [openEv]) coVar (ctPred coCt) [Alt DEFAULT [] (mkCast (Var coVar) castCo)]
+                  pure (EvExpr coExpr, coCt)
+                pure (combineResults [pluginOk coResults [], baseResult])
     | (ct, _, lhsState) ← lhsMatches
     , (evs, matchState) ← premiseMatches lhsState
     , let σ' = castedSubst matchState
@@ -888,6 +912,11 @@ caseDictExpr dictExpr body = do
 
 typeArgs ∷ Subst → [Var] → Maybe [Type]
 typeArgs = traverse . lookupTyVar
+
+-- | Does the constraint’s predicate mention a coercion-typed variable? Used to
+-- detect wanteds whose evidence depends on a solver-generated coercion hole.
+mentionsCoercionVar ∷ Ct → Bool
+mentionsCoercionVar ct = any (isCoVarType . varType) (tyCoVarsOfTypesList [ctPred ct])
 
 emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → [Ct] → TcPluginM TcPluginSolveResult
 emitGivens evBinds loc givens [] =
