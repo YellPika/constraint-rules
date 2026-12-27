@@ -876,73 +876,67 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       lhsKindArg = kindDom (typeKind (coercionLKind dependent))
       rhsKindArg = kindDom (typeKind (coercionRKind dependent))
 
--- | The givens as goals to match rule premises against, each paired with the
--- evidence it carries.
-givenGoals ∷ Equalities ⇒ RuleCts → [(EquivClass, CtEvidence)]
-givenGoals = map ((,) <$> equivClass . ctPred <*> ctEvidence)
+  -- \| The givens0 as goals to match rule premises against, each paired with the
+  -- evidence it carries.
 
--- | Cast evidence along the coercion its goal was reached by.
-castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
-castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
+  givenGoals ∷ Equalities ⇒ RuleCts → [(EquivClass, CtEvidence)]
+  givenGoals = map ((,) <$> equivClass . ctPred <*> ctEvidence)
 
-mkRuleExpr ∷ Var → Types → [EvExpr] → CoreExpr
-mkRuleExpr ruleDef args evs =
-  Var ruleDef
-    `mkTyApps` args
-    `mkApps` evs
+  -- \| Cast evidence along the coercion its goal was reached by.
+  castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 
--- | The constraint a rule dictionary proves, which is the type argument of the
--- dictionary's type constructor.
-dictGoal ∷ Definitions ⇒ CoreExpr → Type
-dictGoal ruleExpr = goal
- where
-  DictTy [goal] = exprType ruleExpr
+  mkRuleExpr ruleDef args evs =
+    Var ruleDef
+      `mkTyApps` args
+      `mkApps` evs
 
-caseDictExpr ∷ CoreExpr → (Var → CoreExpr) → TcPluginM CoreExpr
-caseDictExpr dictExpr body = do
-  dict ← (`localId` goal) <$> unsafeTcPluginTcM (newName (mkVarOcc "dict"))
-  pure (mkSingleAltCase dictExpr (valBinder (exprType dictExpr)) (DataAlt dictDataCon) [dict] (body dict))
- where
-  (dictTc, [goal]) = splitTyConApp (exprType dictExpr)
-  [dictDataCon] = tyConDataCons dictTc
+  -- \| The constraint a rule dictionary proves, which is the type argument of the
+  -- dictionary's type constructor.
+  dictGoal ruleExpr = goal
+   where
+    DictTy [goal] = exprType ruleExpr
 
-typeArgs ∷ Subst → Vars → Maybe Types
-typeArgs = traverse . lookupTyVar
+  caseDictExpr dictExpr body = do
+    dict ← (`localId` goal) <$> unsafeTcPluginTcM (newName (mkVarOcc "dict"))
+    pure (mkSingleAltCase dictExpr (valBinder (exprType dictExpr)) (DataAlt dictDataCon) [dict] (body dict))
+   where
+    (dictTc, [goal]) = splitTyConApp (exprType dictExpr)
+    [dictDataCon] = tyConDataCons dictTc
 
-emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → RuleCts → TcPluginM TcPluginSolveResult
-emitGivens evBinds loc givens [] =
-  pluginOk [] . map mkNonCanonical <$> traverse (newGiven evBinds loc <$> exprType <*> id) givens
-emitGivens _ loc givens wanteds = do
-  (output, sel) ←
-    case outputs of
-      [t] → pure (t, const . const)
-      _ → do
-        tupleCls ← tcLookupClass (cTupleTyConName (length wanteds))
-        pure
-          ( mkClassPred tupleCls outputs
-          , \e xs x →
-              mkSingleAltCase
-                e
-                (valBinder (exprType e))
-                (DataAlt (classDataCon tupleCls))
-                xs
-                (Var x)
-          )
+  typeArgs = traverse . lookupTyVar
 
-  ev ← newWanted loc (mkInvisFunTys (map exprType givens) output)
-  vars ← traverse (\t → (`localId` t) <$> unsafeTcPluginTcM (newName (mkVarOcc "x"))) outputs
-  let evs = zipWith (\ct x → unmap (ctPred ct) (sel (mkApps (ctEvExpr ev) givens) vars x)) wanteds vars
-  trace @"EmitGivens" $
-    hang (text "Adding") 4 (ppr ev)
-      $$ hang (text "Replacing") 4 (ppr (map (\e → hsep [ppr e, "∷", ppr (exprType e)]) evs))
+  emitGivens evBinds0 loc givens0 [] =
+    pluginOk [] . map mkNonCanonical <$> traverse (newGiven evBinds0 loc <$> exprType <*> id) givens0
+  emitGivens _ loc givens0 wanteds0 = do
+    (output, sel) ←
+      case outputs of
+        [t] → pure (t, const . const)
+        _ → do
+          tupleCls ← tcLookupClass (cTupleTyConName (length wanteds0))
+          pure
+            ( mkClassPred tupleCls outputs
+            , \e xs x →
+                mkSingleAltCase
+                  e
+                  (valBinder (exprType e))
+                  (DataAlt (classDataCon tupleCls))
+                  xs
+                  (Var x)
+            )
 
-  pure (pluginOk (zip (map EvExpr evs) wanteds) [mkNonCanonical ev])
- where
-  remap (EqPrimTy tys) = HEqTy tys
-  remap t = t
-  unmap (EqPrimTy tys) e = Var (classSCSelId heqClass 0) `mkTyApps` tys `mkApps` [e]
-  unmap _ e = e
-  outputs = map (remap . ctPred) wanteds
+    ev ← newWanted loc (mkInvisFunTys (map exprType givens0) output)
+    vars ← traverse (\t → (`localId` t) <$> unsafeTcPluginTcM (newName (mkVarOcc "x"))) outputs
+    let evs = zipWith (\ct x → unmap (ctPred ct) (sel (mkApps (ctEvExpr ev) givens0) vars x)) wanteds0 vars
+    trace @"EmitGivens" $
+      hang (text "Adding") 4 (ppr ev)
+        $$ hang (text "Replacing") 4 (ppr (map (\e → hsep [ppr e, "∷", ppr (exprType e)]) evs))
 
-pluginOk ∷ [(EvTerm, Ct)] → RuleCts → TcPluginSolveResult
-pluginOk = TcPluginSolveResult []
+    pure (pluginOk (zip (map EvExpr evs) wanteds0) [mkNonCanonical ev])
+   where
+    remap (EqPrimTy tys) = HEqTy tys
+    remap t = t
+    unmap (EqPrimTy tys) e = Var (classSCSelId heqClass 0) `mkTyApps` tys `mkApps` [e]
+    unmap _ e = e
+    outputs = map (remap . ctPred) wanteds0
+
+  pluginOk = TcPluginSolveResult []
