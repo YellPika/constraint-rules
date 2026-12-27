@@ -47,8 +47,6 @@ type Vars = [Var]
 
 type RuleElt = Maybe GlobalRdrElt
 
-type RuleM = MaybeT TcPluginM
-
 type RuleReporter = SrcSpan → SDoc → TcPluginM ()
 
 makeDefinitions
@@ -322,86 +320,6 @@ instance Outputable RuleGoal where
   ppr (DerivGoal goal) = hsep [ppr goal, "(Deriv)"]
   ppr (SimplGoal lhs rhs) = hsep [ppr lhs, "~", ppr rhs, "(Simpl)"]
 
-makeRule ∷ (Definitions, Messages, TraceKeys) ⇒ RuleElt → CtLoc → RuleUsage → Name → TcPluginM (Maybe Rule)
-makeRule ruleElt ruleLoc kind name = runMaybeT do
-  ruleDef ←
-    MaybeT do
-      local ← unsafeTcPluginTcM (tcLookupLcl_maybe name)
-      case local of
-        Just ATcId{..} → pure (Just tct_id)
-        _ → do
-          global ← unsafeTcPluginTcM (tcLookupImported_maybe name)
-          case global of
-            Succeeded (AnId x) → pure (Just x)
-            _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
-  spn ← lift (ruleSpan ruleElt ruleLoc name)
-  (ruleVars, ruleCts, goalTy) ← parseRuleType ruleElt spn name (varType ruleDef)
-  ruleGoal ← parseRuleGoal ruleElt spn name kind goalTy
-  checkRuleVars ruleElt spn name kind ruleVars ruleCts ruleGoal
-  pure Rule{ruleState = MatchState emptySubst [], ..}
- where
-  -- \| Malformed default rules must not break modules that merely import them.
-  reportRuleError ruleElt' spn' doc = do
-    lift $
-      maybe
-        (addErrorMessageAt spn' doc)
-        ( const do
-            (gblEnv, _) ← getEnvs
-            addWarningMessageAt spn' $
-              doc $$ (text "Ignoring this default rule while compiling" <+> ppr (tcg_mod gblEnv))
-        )
-        ruleElt'
-    empty
-
-  -- Ensures that every quantified variable of a derivation or simplification
-  -- rule can be determined by matching the rule.
-  checkRuleVars _ _ _ Intro _ _ _ = pure ()
-  checkRuleVars ruleElt' spn' name' _ vars cts goal =
-    if null missing
-      then pure ()
-      else
-        reportRuleError ruleElt' spn' $
-          hang (hsep ["Rule", quotes (ppr name'), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing)
-   where
-    -- Include variable kinds so kind-only variables are also considered covered.
-    missing =
-      filter
-        (`notElem` tyCoVarsOfTypesList ((case goal of SimplGoal lhs _ → lhs : cts; _ → cts) ++ map varType vars))
-        vars
-
-  parseRuleType _ _ _ (tcSplitForAllTyVars → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
-  parseRuleType ruleElt' spn' name' t =
-    reportRuleError ruleElt' spn' $
-      hang "Malformatted Use constraint:" 4 (hsep [ppr name', "∷", ppr t])
-
-  -- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
-  -- that a goal written with a reducible type family can match an already
-  -- reduced wanted, and keeps the nominal reduction coercion to cast the rule's
-  -- evidence along. That coercion is reflexive when nothing reduces, and
-  -- 'mkTransCo' then drops it from the cast. The reduction is bounded: a goal
-  -- whose type family instances do not terminate within the step budget is
-  -- treated as inert rather than hanging compilation.
-  parseRuleGoal _ _ _ Intro ct = do
-    env ← lift (unsafeTcPluginTcM tcGetFamInstEnvs)
-    maybe empty (\(Reduction co ct') → pure (IntroGoal ct' co)) (boundedNormalise env ct)
-  parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
-  parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
-  parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
-  parseRuleGoal ruleElt' spn' name' kind' goal =
-    reportRuleError ruleElt' spn' $
-      hang (hsep ["Rule", quotes (ppr name'), "has invalid", ppr kind', "goal:"]) 4 (ppr goal)
-
-  -- Uses the definition site for imported default rules, falling back to the
-  -- current source location when that span is unavailable (for example, for
-  -- rules from external packages). Explicit rule requests use the request site.
-  ruleSpan (Just _) _ name' =
-    if isGoodSrcSpan spn'
-      then pure spn'
-      else unsafeTcPluginTcM getSrcSpanM
-   where
-    spn' = nameSrcSpan name'
-  ruleSpan Nothing loc _ = pure (srcSpanOf loc)
-
 -- | Canonicalizes a type with 'normaliseType', provided a bounded structural
 -- traversal first establishes that reducing its type family applications
 -- terminates within the budget.
@@ -422,35 +340,6 @@ boundedNormalise env t = normaliseType env Nominal t <$ go 1000 t
     | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM go budget [varType tv, body]
     | Just (ty', _) ← splitCastTy_maybe ty = go budget ty'
     | otherwise = pure budget
-
-checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → Vars → Types → RuleM [(TyVar, Coercion)]
-checkArgs _ _ _ _ [] = pure []
-checkArgs spn _ t [] _ =
-  ( lift . addErrorMessageAt spn $
-      hang "Too many arguments for use constraint:" 4 (ppr t)
-  )
-    *> empty
-checkArgs spn σ t (var : vars) (arg : args) =
-  case containsCo (equivClass (typeKind arg)) (substTyAddInScope σ (varType var)) of
-    Just coe → ((var, coe) :) <$> checkArgs spn (extendTvSubstAndInScope σ var arg) t vars args
-    Nothing →
-      ( lift . addErrorMessageAt spn $
-          hang "Malformatted Use constraint:" 4 (ppr t)
-            $$ hang "Expected an argument of type" 4 (ppr (varType var))
-            $$ hang "but" 4 (ppr arg)
-            $$ hang "has type" 4 (ppr (typeKind arg))
-      )
-        *> empty
-
-lookupName ∷ Messages ⇒ SrcSpan → FastString → FastString → TcPluginM (Maybe Name)
-lookupName spn mdName occ = do
-  result ← findImportedModule (mkModuleNameFS mdName) NoPkgQual
-  case result of
-    Found _ md → Just <$> lookupOrig md (mkVarOccFS occ)
-    FoundMultiple _ → bad "Found multiple modules named"
-    _ → bad "Could not find a module named"
- where
-  bad msg = Nothing <$ addErrorMessageAt spn (msg <+> quotes (ppr mdName))
 
 plugin ∷ Plugin
 plugin =
@@ -593,6 +482,110 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
             makeRule (Just elt) loc kind name
         )
         annotd
+
+  makeRule ruleElt ruleLoc kind name = runMaybeT do
+    ruleDef ←
+      MaybeT do
+        local ← unsafeTcPluginTcM (tcLookupLcl_maybe name)
+        case local of
+          Just ATcId{..} → pure (Just tct_id)
+          _ → do
+            global ← unsafeTcPluginTcM (tcLookupImported_maybe name)
+            case global of
+              Succeeded (AnId x) → pure (Just x)
+              _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
+    spn ← lift (ruleSpan ruleElt ruleLoc name)
+    (ruleVars, ruleCts, goalTy) ← parseRuleType ruleElt spn name (varType ruleDef)
+    ruleGoal ← parseRuleGoal ruleElt spn name kind goalTy
+    checkRuleVars ruleElt spn name kind ruleVars ruleCts ruleGoal
+    pure Rule{ruleState = MatchState emptySubst [], ..}
+   where
+    -- \| Malformed default rules must not break modules that merely import them.
+    reportRuleError ruleElt' spn' doc = do
+      lift $
+        maybe
+          (addErrorMessageAt spn' doc)
+          ( const do
+              (gblEnv, _) ← getEnvs
+              addWarningMessageAt spn' $
+                doc $$ (text "Ignoring this default rule while compiling" <+> ppr (tcg_mod gblEnv))
+          )
+          ruleElt'
+      empty
+
+    -- Ensures that every quantified variable of a derivation or simplification
+    -- rule can be determined by matching the rule.
+    checkRuleVars _ _ _ Intro _ _ _ = pure ()
+    checkRuleVars ruleElt' spn' name' _ vars cts goal =
+      if null missing
+        then pure ()
+        else
+          reportRuleError ruleElt' spn' $
+            hang (hsep ["Rule", quotes (ppr name'), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing)
+     where
+      -- Include variable kinds so kind-only variables are also considered covered.
+      missing =
+        filter
+          (`notElem` tyCoVarsOfTypesList ((case goal of SimplGoal lhs _ → lhs : cts; _ → cts) ++ map varType vars))
+          vars
+
+    parseRuleType _ _ _ (tcSplitForAllTyVars → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
+    parseRuleType ruleElt' spn' name' t =
+      reportRuleError ruleElt' spn' $
+        hang "Malformatted Use constraint:" 4 (hsep [ppr name', "∷", ppr t])
+
+    -- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
+    -- that a goal written with a reducible type family can match an already
+    -- reduced wanted, and keeps the nominal reduction coercion to cast the rule's
+    -- evidence along. That coercion is reflexive when nothing reduces, and
+    -- 'mkTransCo' then drops it from the cast. The reduction is bounded: a goal
+    -- whose type family instances do not terminate within the step budget is
+    -- treated as inert rather than hanging compilation.
+    parseRuleGoal _ _ _ Intro ct = do
+      env ← lift (unsafeTcPluginTcM tcGetFamInstEnvs)
+      maybe empty (\(Reduction co ct') → pure (IntroGoal ct' co)) (boundedNormalise env ct)
+    parseRuleGoal _ _ _ Deriv ct = pure (DerivGoal ct)
+    parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
+    parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
+    parseRuleGoal ruleElt' spn' name' kind' goal =
+      reportRuleError ruleElt' spn' $
+        hang (hsep ["Rule", quotes (ppr name'), "has invalid", ppr kind', "goal:"]) 4 (ppr goal)
+
+    -- Uses the definition site for imported default rules, falling back to the
+    -- current source location when that span is unavailable (for example, for
+    -- rules from external packages). Explicit rule requests use the request site.
+    ruleSpan (Just _) _ name' =
+      if isGoodSrcSpan spn'
+        then pure spn'
+        else unsafeTcPluginTcM getSrcSpanM
+     where
+      spn' = nameSrcSpan name'
+    ruleSpan Nothing loc _ = pure (srcSpanOf loc)
+  checkArgs _ _ _ _ [] = pure []
+  checkArgs spn _ t [] _ =
+    ( lift . addErrorMessageAt spn $
+        hang "Too many arguments for use constraint:" 4 (ppr t)
+    )
+      *> empty
+  checkArgs spn σ t (var : vars) (arg : args) =
+    case containsCo (equivClass (typeKind arg)) (substTyAddInScope σ (varType var)) of
+      Just coe → ((var, coe) :) <$> checkArgs spn (extendTvSubstAndInScope σ var arg) t vars args
+      Nothing →
+        ( lift . addErrorMessageAt spn $
+            hang "Malformatted Use constraint:" 4 (ppr t)
+              $$ hang "Expected an argument of type" 4 (ppr (varType var))
+              $$ hang "but" 4 (ppr arg)
+              $$ hang "has type" 4 (ppr (typeKind arg))
+        )
+          *> empty
+  lookupName spn mdName occ = do
+    result ← findImportedModule (mkModuleNameFS mdName) NoPkgQual
+    case result of
+      Found _ md → Just <$> lookupOrig md (mkVarOccFS occ)
+      FoundMultiple _ → bad "Found multiple modules named"
+      _ → bad "Could not find a module named"
+   where
+    bad msg = Nothing <$ addErrorMessageAt spn (msg <+> quotes (ppr mdName))
 
 applyRules ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → RuleCts → RuleCts → RuleList → TcPluginM TcPluginSolveResult
 applyRules evBinds givens wanteds = go
