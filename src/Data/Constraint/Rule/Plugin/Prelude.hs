@@ -61,9 +61,7 @@ pluginDiagnostic reason doc =
 
 -- | Reports a plugin error at a specific source span.
 pluginErrorAt ∷ SrcSpan → SDoc → TcPluginM ()
-pluginErrorAt spn doc =
-  unsafeTcPluginTcM
-    (GHC.addErrAt spn (pluginDiagnostic ErrorWithoutFlag doc))
+pluginErrorAt spn = unsafeTcPluginTcM . GHC.addErrAt spn . pluginDiagnostic ErrorWithoutFlag
 
 -- | Reports a plugin warning at a specific source span.
 pluginWarnAt ∷ SrcSpan → SDoc → TcPluginM ()
@@ -77,7 +75,7 @@ pluginWarnAt spn doc =
 
 -- | A local binder, with the argument flag the plugin always uses.
 localId ∷ Name → Type → Var
-localId n = GHC.mkLocalId n ManyTy
+localId = flip GHC.mkLocalId ManyTy
 
 -- | A wildcard local binder, with the argument flag the plugin always uses.
 valBinder ∷ Type → Var
