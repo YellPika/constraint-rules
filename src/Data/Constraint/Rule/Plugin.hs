@@ -630,9 +630,11 @@ applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = 
   -- reduces once those variables are instantiated. Without this the template
   -- stays stuck at its declaration-site form and never matches the wanted.
   let instTemplate = substTyAddInScope (castedSubst (MatchState ruleArgs ruleCasts)) template
-      (template', instCo) = case boundedNormalise env instTemplate of
-        Just (Reduction co t) → (t, co)
-        Nothing → (instTemplate, mkNomReflCo instTemplate)
+      (template', instCo) =
+        maybe
+          (instTemplate, mkNomReflCo instTemplate)
+          (\(Reduction co t) → (t, co))
+          (boundedNormalise env instTemplate)
   (coe, matchState) ← runStateT (match template' (equivClass (ctPred ct))) (MatchState ruleArgs ruleCasts)
   pure
     ( (True,) do
