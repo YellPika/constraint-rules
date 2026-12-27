@@ -169,7 +169,7 @@ containsCo = matchEquiv containsCo
 -- | Match an 'EquivClass' structurally against a type, using the given
 -- recursive matcher for subterms.
 matchEquiv ∷ Alternative f ⇒ (EquivClass → Type → f Coercion) → EquivClass → Type → f Coercion
-matchEquiv rec (EquivClass ty' _) ty = asum (fmap go ty')
+matchEquiv rec (EquivClass ty' _) ty = asum (go <$> ty')
  where
   go (EApp t' u', coe)
     | Just (t, u) ← splitAppTy_maybe ty =
@@ -242,9 +242,8 @@ castedSubst (MatchState subst casts) = foldl' castVar subst casts
     | otherwise = σ
 
 castMatched ∷ Coercion → Type → Coercion → Coercion
-castMatched kindCo t coe
-  | isReflCo kindCo = coe
-  | otherwise = mkTransCo coe (mkGReflRightCo Nominal t kindCo)
+castMatched kindCo t coe =
+  if isReflCo kindCo then coe else mkTransCo coe (mkGReflRightCo Nominal t kindCo)
 
 match ∷ Type → EquivClass → StateT MatchState [] Coercion
 match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template = do
@@ -283,6 +282,8 @@ data Rule = Rule
   , ruleElt ∷ RuleElt
   }
 
+type RuleList = [Rule]
+
 instance Outputable Rule where
   ppr Rule{..} =
     hsep
@@ -320,7 +321,7 @@ instance Outputable RuleGoal where
   ppr (DerivGoal goal) = hsep [ppr goal, "(Deriv)"]
   ppr (SimplGoal lhs rhs) = hsep [ppr lhs, "~", ppr rhs, "(Simpl)"]
 
-findRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ RuleCts → TcPluginM ([Rule], RuleCts)
+findRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ RuleCts → TcPluginM (RuleList, RuleCts)
 findRules givens = do
   ignored ← findIgnored givens
   (specifieds, givens') ← findSpecifiedRules givens
@@ -345,7 +346,7 @@ findIgnored =
       Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Ignore constraint:" 4 (ppr t))
     _ → pure Nothing
 
-findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ RuleCts → TcPluginM ([Rule], RuleCts)
+findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ RuleCts → TcPluginM (RuleList, RuleCts)
 findSpecifiedRules cts =
   partitionEithers
     <$> traverse
@@ -363,7 +364,7 @@ findSpecifiedRules cts =
       )
       cts
 
-findDefaultRules ∷ (Definitions, Messages, TraceKeys) ⇒ TcPluginM [Rule]
+findDefaultRules ∷ (Definitions, Messages, TraceKeys) ⇒ TcPluginM RuleList
 findDefaultRules = do
   topEnv ← getTopEnv
   annEnv ← tcPluginIO (prepareAnnotations topEnv Nothing)
@@ -389,17 +390,15 @@ findDefaultRules = do
 makeRule ∷ (Definitions, Messages, TraceKeys) ⇒ RuleElt → CtLoc → RuleUsage → Name → TcPluginM (Maybe Rule)
 makeRule ruleElt ruleLoc kind name = runMaybeT do
   ruleDef ←
-    MaybeT
-      ( do
-          local ← unsafeTcPluginTcM (tcLookupLcl_maybe name)
-          case local of
-            Just ATcId{..} → pure (Just tct_id)
-            _ → do
-              global ← unsafeTcPluginTcM (tcLookupImported_maybe name)
-              case global of
-                Succeeded (AnId x) → pure (Just x)
-                _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
-      )
+    MaybeT do
+      local ← unsafeTcPluginTcM (tcLookupLcl_maybe name)
+      case local of
+        Just ATcId{..} → pure (Just tct_id)
+        _ → do
+          global ← unsafeTcPluginTcM (tcLookupImported_maybe name)
+          case global of
+            Succeeded (AnId x) → pure (Just x)
+            _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
   spn ← lift (ruleSpan ruleElt ruleLoc name)
   (ruleVars, ruleCts, goalTy) ← parseRuleType ruleElt spn name (varType ruleDef)
   ruleGoal ← parseRuleGoal ruleElt spn name kind goalTy
@@ -409,9 +408,10 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
   -- Uses the definition site for imported default rules, falling back to the
   -- current source location when that span is unavailable (for example, for
   -- rules from external packages). Explicit rule requests use the request site.
-  ruleSpan (Just _) _ name'
-    | isGoodSrcSpan spn' = pure spn'
-    | otherwise = unsafeTcPluginTcM getSrcSpanM
+  ruleSpan (Just _) _ name' =
+    if isGoodSrcSpan spn'
+      then pure spn'
+      else unsafeTcPluginTcM getSrcSpanM
    where
     spn' = nameSrcSpan name'
   ruleSpan Nothing loc _ = pure (srcSpanOf loc)
@@ -485,9 +485,11 @@ checkRuleVars ruleElt spn name _ vars cts goal = do
       filter
         (`notElem` tyCoVarsOfTypesList ((case goal of SimplGoal lhs _ → lhs : cts; _ → cts) ++ map varType vars))
         vars
-  unless (null missing)
-    $ reportRuleError ruleElt spn
-    $ hang (hsep ["Rule", quotes (ppr name), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing)
+  if null missing
+    then pure ()
+    else
+      reportRuleError ruleElt spn $
+        hang (hsep ["Rule", quotes (ppr name), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing)
 
 checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → Vars → Types → RuleM [(TyVar, Coercion)]
 checkArgs _ _ _ _ [] = pure []
@@ -547,9 +549,10 @@ plugin =
           foldr
             ( \msg@(loc, doc) msgs →
                 case break ((== showSDoc flags doc) . showSDoc flags . snd) msgs of
-                  (before, msg'@(loc', _) : after)
-                    | not (atStart loc || atStart loc' || loc == loc') → before ++ msg : msg' : after
-                    | otherwise → before ++ msg : after
+                  (before, msg'@(loc', _) : after) →
+                    if not (atStart loc || atStart loc' || loc == loc')
+                      then before ++ msg : msg' : after
+                      else before ++ msg : after
                   _ → msgs ++ [msg]
             )
             []
@@ -601,7 +604,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
 type ApplyResult = (Bool, TcPluginM TcPluginSolveResult)
 
-applyRules ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → RuleCts → RuleCts → [Rule] → TcPluginM TcPluginSolveResult
+applyRules ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ EvBindsVar → RuleCts → RuleCts → RuleList → TcPluginM TcPluginSolveResult
 applyRules evBinds givens wanteds = go
  where
   go [] = pure (pluginOk [] [])
@@ -896,9 +899,10 @@ kindDom ty = maybe ty (\(_, _, dom, _) → dom) (splitFunTy_maybe ty)
 -- @k@). Those domains are generally unequal, and no proof relates them, so the
 -- slot is filled with a plugin-provenance 'UnivCo' rather than a real equality.
 kindCoOf ∷ Coercion → Coercion
-kindCoOf dependent
-  | eqType lhsKindArg rhsKindArg = mkKindCo dependent
-  | otherwise = mkUnivCo (PluginProv "constraint-rules") Nominal lhsKindArg rhsKindArg
+kindCoOf dependent =
+  if eqType lhsKindArg rhsKindArg
+    then mkKindCo dependent
+    else mkUnivCo (PluginProv "constraint-rules") Nominal lhsKindArg rhsKindArg
  where
   lhsKindArg = kindDom (typeKind (coercionLKind dependent))
   rhsKindArg = kindDom (typeKind (coercionRKind dependent))
