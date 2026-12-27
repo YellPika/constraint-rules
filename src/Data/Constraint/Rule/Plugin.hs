@@ -788,7 +788,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
       (eqType l)
       r
       id
-      (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys typeKind (Just kindDom)))
+      (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys (kindDom . typeKind)))
       mkAppTy
 
   freshCo ty = (`mkCoVar` ty) <$> unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
@@ -813,7 +813,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
       (eqType l)
       co
       mkNomReflCo
-      (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes kindCoOf Nothing))
+      (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes kindCoOf))
       mkAppCo
 
   rewriteType isTarget hit miss con app = go
@@ -832,21 +832,17 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
   -- dependents: a partially applied constructor omits its trailing arguments, and
   -- a kind argument whose dependent is absent cannot have changed.
   --
-  -- @proj@ post-processes the recomputed value, and is only needed on the type
-  -- side: @typeKind@ yields the whole kind (@k -> Type@), whose domain is the
-  -- kind argument, whereas @mkKindCo@ already yields the kind coercion itself.
-  -- Dependency *detection* is independent of @proj@, since a dependent’s kind is
-  -- the same question whichever side is asking.
-  fixKinds tvs xs kindOf proj = zipWith3 f [0 ..] tvs prefix ++ rest
+  -- @kindOf@ yields the kind argument value itself: @kindDom . typeKind@ on
+  -- the type side, since @typeKind@ gives the whole kind (@k -> Type@) whose
+  -- domain is the kind argument, and @kindCoOf@ on the coercion side, since
+  -- @mkKindCo@ already yields the kind coercion itself.
+  fixKinds tvs xs kindOf = zipWith3 f [0 ..] tvs prefix ++ rest
    where
     (prefix, rest) = splitAt (length tvs) xs
     f i tvi x =
       maybe
         x
-        ( \(_, tvj, xj) →
-            let k = kindOf xj
-             in if eqType (varType tvj) (mkTyVarTy tvi) then k else maybe k ($ k) proj
-        )
+        (\(_, _, xj) → kindOf xj)
         ( find
             (\(j, tvj, _) → j /= i && kindDependsOn tvj (mkTyVarTy tvi))
             (zip3 [0 ∷ Int ..] tvs xs)
