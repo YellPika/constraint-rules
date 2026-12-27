@@ -608,10 +608,10 @@ applyRules evBinds givens wanteds = go
 -- would leave the other givens unrevised. No result here is ever insoluble,
 -- so that field is simply reset.
 combineResults ∷ [TcPluginSolveResult] → TcPluginSolveResult
-combineResults [] = pluginOk [] []
-combineResults (r : rs) = case r of
-  TcPluginSolveResult _ solved new → case combineResults rs of
-    TcPluginSolveResult _ solved' new' → pluginOk (solved ++ solved') (new ++ new')
+combineResults = foldr combine (pluginOk [] [])
+ where
+  combine (TcPluginSolveResult _ solved new) (TcPluginSolveResult _ solved' new') =
+    pluginOk (solved ++ solved') (new ++ new')
 
 -- | The givens as goals to match rule premises against, each paired with the
 -- evidence it carries.
