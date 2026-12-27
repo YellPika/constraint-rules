@@ -459,12 +459,12 @@ parseRuleGoal ruleElt spn name kind goal =
 -- traversal first establishes that reducing its type family applications
 -- terminates within the budget.
 boundedNormalise ∷ FamInstEnvs → Type → Maybe Reduction
-boundedNormalise env ty = normaliseType env Nominal ty <$ checkNormalises env 1000 ty
+boundedNormalise env ty = normaliseType env Nominal ty <$ checkNormalises env ty
 
 -- | Checks that all type family applications reachable from a type reduce
 -- within the given number of steps, returning the remaining budget.
-checkNormalises ∷ FamInstEnvs → Int → Type → Maybe Int
-checkNormalises env = go
+checkNormalises ∷ FamInstEnvs → Type → Maybe Int
+checkNormalises env = go 1000
  where
   go budget ty
     | budget < 0 = Nothing
