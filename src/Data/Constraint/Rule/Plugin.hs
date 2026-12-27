@@ -919,7 +919,6 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   -- \| Matches templates against the givens without consuming them, so
   -- coinciding premises (e.g. @(C a, C a)@) can be discharged from a single
   -- given.
-  matchAny ∷ Types → [(EquivClass, a)] → StateT MatchState [] [(a, Coercion)]
   matchAny templates goals =
     forM templates \template → do
       (goal, x) ← lift goals
