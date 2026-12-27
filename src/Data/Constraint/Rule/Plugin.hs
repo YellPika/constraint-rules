@@ -337,56 +337,53 @@ findRules givens = do
         )
     , givens'
     )
+ where
+  findIgnored =
+    mapMaybeM \ct → case ctPred ct of
+      IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]] →
+        fmap (kind,) <$> lookupName (ctSpan ct) md var
+      t@(IgnoreTy _) →
+        Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Ignore constraint:" 4 (ppr t))
+      _ → pure Nothing
 
-findIgnored ∷ (Definitions, Equalities, Messages) ⇒ RuleCts → TcPluginM [(RuleUsage, Name)]
-findIgnored =
-  mapMaybeM \ct → case ctPred ct of
-    IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]] →
-      fmap (kind,) <$> lookupName (ctSpan ct) md var
-    t@(IgnoreTy _) →
-      Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Ignore constraint:" 4 (ppr t))
-    _ → pure Nothing
+  findSpecifiedRules cts =
+    partitionEithers
+      <$> traverse
+        ( \ct → case ctPred ct of
+            UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]] →
+              maybe (Right ct) Left
+                <$> runMaybeT do
+                  name ← MaybeT (lookupName (ctSpan ct) md nm)
+                  rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
+                  casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) (ruleVars rule) args
+                  pure rule{ruleState = MatchState (mkTvSubstPrs (zip (ruleVars rule) args)) casts}
+            t@(UseTy _) →
+              Right ct <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
+            _ → pure (Right ct)
+        )
+        cts
 
-findSpecifiedRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ RuleCts → TcPluginM (RuleList, RuleCts)
-findSpecifiedRules cts =
-  partitionEithers
-    <$> traverse
-      ( \ct → case ctPred ct of
-          UseTy [RuleUsageTy kind, RuleSpecTy [RuleNameTy [StrLitTy md, StrLitTy nm], RuleArgListTy args]] →
-            maybe (Right ct) Left
-              <$> runMaybeT do
-                name ← MaybeT (lookupName (ctSpan ct) md nm)
-                rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
-                casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) (ruleVars rule) args
-                pure rule{ruleState = MatchState (mkTvSubstPrs (zip (ruleVars rule) args)) casts}
-          t@(UseTy _) →
-            Right ct <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
-          _ → pure (Right ct)
+  findDefaultRules = do
+    topEnv ← getTopEnv
+    annEnv ← tcPluginIO (prepareAnnotations topEnv Nothing)
+
+    (gblEnv, _) ← getEnvs
+
+    let annotd =
+          [ (elt, name, kind)
+          | elt ← globalRdrEnvElts (tcg_rdr_env gblEnv)
+          , not (isLocalGRE elt)
+          , let name = gre_name elt
+          , kind ← nub (sort (findAnns deserializeWithData annEnv (NamedTarget name)))
+          ]
+    trace @"Annotations" (ppr annotd)
+
+    mapMaybeM
+      ( \(elt, name, kind) → do
+          loc ← unsafeTcPluginTcM (getCtLocM (OccurrenceOf name) Nothing)
+          makeRule (Just elt) loc kind name
       )
-      cts
-
-findDefaultRules ∷ (Definitions, Messages, TraceKeys) ⇒ TcPluginM RuleList
-findDefaultRules = do
-  topEnv ← getTopEnv
-  annEnv ← tcPluginIO (prepareAnnotations topEnv Nothing)
-
-  (gblEnv, _) ← getEnvs
-
-  let annotd =
-        [ (elt, name, kind)
-        | elt ← globalRdrEnvElts (tcg_rdr_env gblEnv)
-        , not (isLocalGRE elt)
-        , let name = gre_name elt
-        , kind ← nub (sort (findAnns deserializeWithData annEnv (NamedTarget name)))
-        ]
-  trace @"Annotations" (ppr annotd)
-
-  mapMaybeM
-    ( \(elt, name, kind) → do
-        loc ← unsafeTcPluginTcM (getCtLocM (OccurrenceOf name) Nothing)
-        makeRule (Just elt) loc kind name
-    )
-    annotd
+      annotd
 
 makeRule ∷ (Definitions, Messages, TraceKeys) ⇒ RuleElt → CtLoc → RuleUsage → Name → TcPluginM (Maybe Rule)
 makeRule ruleElt ruleLoc kind name = runMaybeT do
