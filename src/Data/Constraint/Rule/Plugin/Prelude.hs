@@ -1,3 +1,4 @@
+{-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE UnicodeSyntax #-}
 
 module Data.Constraint.Rule.Plugin.Prelude (
@@ -56,8 +57,8 @@ import GHC.Tc.Utils.TcType as GHC
 import GHC.Types.Error as GHC hiding (Messages)
 
 pluginDiagnostic ∷ DiagnosticReason → SDoc → TcRnMessage
-pluginDiagnostic reason doc =
-  TcRnUnknownMessage (UnknownDiagnostic (const NoDiagnosticOpts) (mkPlainDiagnostic reason [] doc))
+pluginDiagnostic reason =
+  TcRnUnknownMessage . UnknownDiagnostic (const NoDiagnosticOpts) . mkPlainDiagnostic reason []
 
 -- | Reports a plugin error at a specific source span.
 pluginErrorAt ∷ SrcSpan → SDoc → TcPluginM ()
@@ -66,12 +67,10 @@ pluginErrorAt spn = unsafeTcPluginTcM . GHC.addErrAt spn . pluginDiagnostic Erro
 -- | Reports a plugin warning at a specific source span.
 pluginWarnAt ∷ SrcSpan → SDoc → TcPluginM ()
 pluginWarnAt spn doc =
-  unsafeTcPluginTcM
-    ( do
-        ctx ← GHC.getNamePprCtx
-        GHC.addMessages . singleMessage $
-          MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)
-    )
+  unsafeTcPluginTcM do
+    ctx ← GHC.getNamePprCtx
+    GHC.addMessages . singleMessage $
+      MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)
 
 -- | A local binder, with the argument flag the plugin always uses.
 localId ∷ Name → Type → Var
