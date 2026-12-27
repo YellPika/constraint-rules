@@ -1,6 +1,7 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE UnicodeSyntax #-}
 
 -- | __Internal module. Do not import it.__
@@ -30,4 +31,4 @@ class Cached (s ∷ Nat)
 -- | Evidence for 'Cached', whose value is irrelevant because 'Cached' has no
 -- methods. Do not call it.
 cached ∷ Dict (Cached s)
-cached = unsafeCoerce (Dict ∷ Dict ())
+cached = unsafeCoerce (Dict @())
