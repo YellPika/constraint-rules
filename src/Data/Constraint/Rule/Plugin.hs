@@ -406,6 +406,22 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
   checkRuleVars ruleElt spn name kind ruleVars ruleCts ruleGoal
   pure Rule{ruleState = MatchState emptySubst [], ..}
  where
+  -- Ensures that every quantified variable of a derivation or simplification
+  -- rule can be determined by matching the rule.
+  checkRuleVars _ _ _ Intro _ _ _ = pure ()
+  checkRuleVars ruleElt' spn' name' _ vars cts goal =
+    if null missing
+      then pure ()
+      else
+        reportRuleError ruleElt' spn' $
+          hang (hsep ["Rule", quotes (ppr name'), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing)
+   where
+    -- Include variable kinds so kind-only variables are also considered covered.
+    missing =
+      filter
+        (`notElem` tyCoVarsOfTypesList ((case goal of SimplGoal lhs _ → lhs : cts; _ → cts) ++ map varType vars))
+        vars
+
   parseRuleType _ _ _ (tcSplitForAllTyVars → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
   parseRuleType ruleElt' spn' name' t =
     reportRuleError ruleElt' spn' $
@@ -473,23 +489,6 @@ boundedNormalise env t = normaliseType env Nominal t <$ go 1000 t
     | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM go budget [varType tv, body]
     | Just (ty', _) ← splitCastTy_maybe ty = go budget ty'
     | otherwise = pure budget
-
--- | Ensures that every quantified variable of a derivation or simplification
--- rule can be determined by matching the rule.
-checkRuleVars ∷ (Definitions, Messages) ⇒ RuleElt → SrcSpan → Name → RuleUsage → Vars → Types → RuleGoal → RuleM ()
-checkRuleVars _ _ _ Intro _ _ _ = pure ()
-checkRuleVars ruleElt spn name _ vars cts goal =
-  if null missing
-    then pure ()
-    else
-      reportRuleError ruleElt spn $
-        hang (hsep ["Rule", quotes (ppr name), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing)
- where
-  -- Include variable kinds so kind-only variables are also considered covered.
-  missing =
-    filter
-      (`notElem` tyCoVarsOfTypesList ((case goal of SimplGoal lhs _ → lhs : cts; _ → cts) ++ map varType vars))
-      vars
 
 checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → Vars → Types → RuleM [(TyVar, Coercion)]
 checkArgs _ _ _ _ [] = pure []
