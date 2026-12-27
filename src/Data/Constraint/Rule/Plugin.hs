@@ -627,9 +627,23 @@ castEvidence ∷ (CtEvidence, Coercion) → CoreExpr
 castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
 
 applyRule ∷ (CachedSet, Definitions, Equalities, Messages, TraceKeys) ⇒ FamInstEnvs → EvBindsVar → [Ct] → [Ct] → Rule → [ApplyResult]
-applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = do
-  ct ← wanteds
-  -- Instantiate the template with the typed arguments and canonicalize it, so
+applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} =
+  [ (True,) do
+      (σ', ts) ← foldM step (castedSubst matchState, []) ruleVars
+      evs ← traverse (newWanted (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
+      trace @"Intro" $
+        hang (text "Applying Intro") 4 (ppr rule)
+          $$ text "with"
+            <+> ppr σ'
+
+      openEv ← caseDictExpr (mkRuleExpr ruleDef (reverse ts) (map ctEvExpr evs)) Var
+      -- The rule's evidence proves the goal as written, while the match
+      -- connects its canonical form to the wanted; chain the goal's reduction
+      -- and the instantiation's reduction in front of the match's coercion to
+      -- get from written to wanted. Each reduction is reflexive when nothing
+      -- reduces, and 'mkTransCo' then drops it, leaving the old cast.
+      pure (pluginOk [(EvExpr (mkCast openEv (mkSubCo (mkTransCo (mkTransCo (substCo σ' goalCo) instCo) (mkSymCo coe)))), ct)] (map mkNonCanonical evs))
+  | -- Instantiate the template with the typed arguments and canonicalize it, so
   -- that a goal written with a reducible type family over the rule's variables
   -- reduces once those variables are instantiated. Without this the template
   -- stays stuck at its declaration-site form and never matches the wanted.
@@ -639,60 +653,38 @@ applyRule env _ _ wanteds rule@Rule{ruleGoal = IntroGoal template goalCo, ..} = 
           (instTemplate, mkNomReflCo instTemplate)
           (\(Reduction co t) → (t, co))
           (boundedNormalise env instTemplate)
-  (coe, matchState) ← runStateT (match template' (equivClass (ctPred ct))) (MatchState ruleArgs ruleCasts)
-  pure
-    ( (True,) do
-        (σ', args) ← instantiate (castedSubst matchState) ruleVars
-        evs ← traverse (newWanted (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
-        trace @"Intro" $
-          hang (text "Applying Intro") 4 (ppr rule)
-            $$ text "with"
-              <+> ppr σ'
-
-        openEv ← caseDictExpr (mkRuleExpr ruleDef args (map ctEvExpr evs)) Var
-        -- The rule's evidence proves the goal as written, while the match
-        -- connects its canonical form to the wanted; chain the goal's reduction
-        -- and the instantiation's reduction in front of the match's coercion to
-        -- get from written to wanted. Each reduction is reflexive when nothing
-        -- reduces, and 'mkTransCo' then drops it, leaving the old cast.
-        pure (pluginOk [(EvExpr (mkCast openEv (mkSubCo (mkTransCo (mkTransCo (substCo σ' goalCo) instCo) (mkSymCo coe)))), ct)] (map mkNonCanonical evs))
-    )
+  , ct ← wanteds
+  , (coe, matchState) ← runStateT (match template' (equivClass (ctPred ct))) (MatchState ruleArgs ruleCasts)
+  ]
  where
-  instantiate σ vars = do
-    (σ', ts) ← foldM step (σ, []) vars
-    pure (σ', reverse ts)
-   where
-    step (σ', acc) x
-      | Just t ← lookupTyVar σ' x = pure (σ', t : acc)
-      | otherwise = do
-          t ← mkTyVarTy <$> newFlexiTyVar (substTyAddInScope σ' (varType x))
-          pure (extendTvSubstAndInScope σ' x t, t : acc)
-applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} = do
-  guard (not (null wanteds))
-  (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) (MatchState ruleArgs ruleCasts)
-  args ← maybeToList (typeArgs (castedSubst matchState) ruleVars)
-  let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
-      goal = dictGoal ruleExpr
-  guard (not (isCached goal))
-  pure
-    ( (True,) do
-        trace @"Deriv" $
-          hang (text "Applying Deriv") 4 (ppr rule)
-            $$ text "with"
-              <+> ppr (castedSubst matchState)
-        cachedExpr ← cachedTerm goal
-        openEv ← caseDictExpr ruleExpr Var
-        cachedEv ← caseDictExpr cachedExpr Var
-        emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
-    )
+  step (σ', acc) x
+    | Just t ← lookupTyVar σ' x = pure (σ', t : acc)
+    | otherwise = do
+        t ← mkTyVarTy <$> newFlexiTyVar (substTyAddInScope σ' (varType x))
+        pure (extendTvSubstAndInScope σ' x t, t : acc)
+applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = DerivGoal _, ..} =
+  [ (True,) do
+      trace @"Deriv" $
+        hang (text "Applying Deriv") 4 (ppr rule)
+          $$ text "with"
+            <+> ppr (castedSubst matchState)
+      cachedExpr ← cachedTerm (dictGoal ruleExpr)
+      openEv ← caseDictExpr ruleExpr Var
+      cachedEv ← caseDictExpr cachedExpr Var
+      emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
+  | not (null wanteds)
+  , (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens)) (MatchState ruleArgs ruleCasts)
+  , args ← maybeToList (typeArgs (castedSubst matchState) ruleVars)
+  , let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
+  , not (isCached (dictGoal ruleExpr))
+  ]
 applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..} =
   successes ++ failures
  where
   noWanteds = null wanteds
-  cts = if noWanteds then givens else wanteds
   lhsMatches =
     [ (ct, child, lhsState)
-    | ct ← cts
+    | ct ← if noWanteds then givens else wanteds
     , child ← children (ctPred ct)
     , lhsState ← execStateT (match lhs (equivClass child)) (MatchState ruleArgs ruleCasts)
     ]
@@ -720,12 +712,28 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
             -- fabricated coercion.
             Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
             coVar ← freshCo coTy
-            let castExpr =
-                  mkCast
-                    (ctEvExpr (ctEvidence ct))
-                    (mkSubCo (liftType (mkCoVarCo coVar) lhs' source))
             rewrittenExpr ← caseDictExpr ruleExpr \dict →
-              Case (selExpr `mkApps` [Var dict]) coVar target [Alt DEFAULT [] castExpr]
+              Case
+                (selExpr `mkApps` [Var dict])
+                coVar
+                target
+                [ Alt
+                    DEFAULT
+                    []
+                    ( mkCast
+                        (ctEvExpr (ctEvidence ct))
+                        ( mkSubCo
+                            ( rewriteType
+                                (eqType lhs')
+                                (mkCoVarCo coVar)
+                                mkNomReflCo
+                                (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes kindCoOf))
+                                mkAppCo
+                                source
+                            )
+                        )
+                    )
+                ]
             ev ← newGiven evBinds (ctLoc ct) target rewrittenExpr
             cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
             pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
@@ -744,27 +752,46 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
                 Just (selExpr, coTy) ← pure (ruleWitness goal lhs' rhs')
                 coResults ← forM coWanteds \coCt → do
                   coVar ← freshCo coTy
-                  let
-                    -- The wanted's predicate may carry a kind cast on one side
-                    -- (e.g. @Foo Int ~# (Ugly Int |> Sym co@) that the rule's own
-                    -- @lhs'@/@rhs'@ do not, so the witness's type is not literally
-                    -- the wanted's. Bridge the two with a plugin-provenance
-                    -- coercion, as 'kindCoOf' does for kind arguments. The cast
-                    -- lives in the @Case@ body, where @coVar@ is in scope.
-                    castCo = mkUnivCo (PluginProv "constraint-rules") Representational coTy (ctPred coCt)
-                    coExpr = Case (selExpr `mkApps` [openEv]) coVar (ctPred coCt) [Alt DEFAULT [] (mkCast (Var coVar) castCo)]
-                  pure (EvExpr coExpr, coCt)
+                  -- The wanted's predicate may carry a kind cast on one side
+                  -- (e.g. @Foo Int ~# (Ugly Int |> Sym co@) that the rule's own
+                  -- @lhs'@/@rhs'@ do not, so the witness's type is not literally
+                  -- the wanted's. Bridge the two with a plugin-provenance
+                  -- coercion, as 'kindCoOf' does for kind arguments. The cast
+                  -- lives in the @Case@ body, where @coVar@ is in scope.
+                  pure
+                    ( EvExpr
+                        ( Case
+                            (selExpr `mkApps` [openEv])
+                            coVar
+                            (ctPred coCt)
+                            [ Alt
+                                DEFAULT
+                                []
+                                ( mkCast
+                                    (Var coVar)
+                                    (mkUnivCo (PluginProv "constraint-rules") Representational coTy (ctPred coCt))
+                                )
+                            ]
+                        )
+                    , coCt
+                    )
                 pure (combineResults [pluginOk coResults [], baseResult])
     | (ct, _, lhsState) ← lhsMatches
     , (evs, matchState) ← premiseMatches lhsState
     , let σ' = castedSubst matchState
-          args = fromMaybe [] (typeArgs σ' ruleVars)
-          ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
+          ruleExpr = mkRuleExpr ruleDef (fromMaybe [] (typeArgs σ' ruleVars)) (map castEvidence evs)
           goal = dictGoal ruleExpr
           source = ctPred ct
           lhs' = substTyAddInScope σ' lhs
           rhs' = substTyAddInScope σ' rhs
-          target = replaceType lhs' rhs' source
+          target =
+            rewriteType
+              (eqType lhs')
+              rhs'
+              id
+              (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys (kindDom . typeKind)))
+              mkAppTy
+              source
     , not (isCached goal)
     ]
   failures =
@@ -783,14 +810,6 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
     , null (premiseMatches lhsState)
     ]
 
-  replaceType l r =
-    rewriteType
-      (eqType l)
-      r
-      id
-      (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys (kindDom . typeKind)))
-      mkAppTy
-
   freshCo ty = (`mkCoVar` ty) <$> unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
 
   -- The superclass selector that extracts the nominal equality witness from a
@@ -807,15 +826,8 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
      in Just (selExpr, snd (tcSplitPhiTy (exprType selExpr)))
 
   -- Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
-  -- mirroring 'replaceType': the result witnesses @ty ~# replaceType lhs rhs ty@.
-  liftType co l =
-    rewriteType
-      (eqType l)
-      co
-      mkNomReflCo
-      (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes kindCoOf))
-      mkAppCo
-
+  -- mirroring the target rewrite above: the result witnesses
+  -- @ty ~# replaceType lhs rhs ty@.
   rewriteType isTarget hit miss con app = go
    where
     go ty
@@ -844,12 +856,9 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
         x
         (\(_, xj) → kindOf xj)
         ( find
-            (\(tvj, _) → tvj /= tvi && kindDependsOn tvj (mkTyVarTy tvi))
+            (\(tvj, _) → tvj /= tvi && (eqType (varType tvj) (mkTyVarTy tvi) || maybe False (\(_, _, dom, _) → eqType dom (mkTyVarTy tvi)) (splitFunTy_maybe (varType tvj))))
             (zip tvs xs)
         )
-    kindDependsOn tvj kv =
-      eqType (varType tvj) kv
-        || maybe False (\(_, _, dom, _) → eqType dom kv) (splitFunTy_maybe (varType tvj))
 
   children t =
     t
@@ -897,17 +906,11 @@ dictGoal ruleExpr = goal
 
 caseDictExpr ∷ CoreExpr → (Var → CoreExpr) → TcPluginM CoreExpr
 caseDictExpr dictExpr body = do
-  let (dictTc, [goal]) = splitTyConApp (exprType dictExpr)
-      [dictDataCon] = tyConDataCons dictTc
   dict ← (`localId` goal) <$> unsafeTcPluginTcM (newName (mkVarOcc "dict"))
-  pure
-    ( mkSingleAltCase
-        dictExpr
-        (valBinder (exprType dictExpr))
-        (DataAlt dictDataCon)
-        [dict]
-        (body dict)
-    )
+  pure (mkSingleAltCase dictExpr (valBinder (exprType dictExpr)) (DataAlt dictDataCon) [dict] (body dict))
+ where
+  (dictTc, [goal]) = splitTyConApp (exprType dictExpr)
+  [dictDataCon] = tyConDataCons dictTc
 
 typeArgs ∷ Subst → [Var] → Maybe [Type]
 typeArgs = traverse . lookupTyVar
