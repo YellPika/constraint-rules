@@ -921,7 +921,7 @@ typeArgs = traverse . lookupTyVar
 -- | Does the constraint’s predicate mention a coercion-typed variable? Used to
 -- detect wanteds whose evidence depends on a solver-generated coercion hole.
 mentionsCoercionVar ∷ Ct → Bool
-mentionsCoercionVar ct = any (isCoVarType . varType) (tyCoVarsOfTypesList [ctPred ct])
+mentionsCoercionVar = any (isCoVarType . varType) . tyCoVarsOfTypeList . ctPred
 
 emitGivens ∷ (Messages, TraceKeys) ⇒ EvBindsVar → CtLoc → [EvExpr] → [Ct] → TcPluginM TcPluginSolveResult
 emitGivens evBinds loc givens [] =
