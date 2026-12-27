@@ -528,7 +528,6 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                           ( case t of
                               (splitAppTy_maybe → Just (t₁, t₂)) → [t₁, t₂]
                               (splitTyConApp_maybe → Just (_, ts)) → ts
-                              (splitFunTy_maybe → Just (_, _, t₁, t₂)) → [t₁, t₂]
                               (splitCastTy_maybe → Just (t₁, _)) → [t₁]
                               _ → []
                           )
@@ -701,7 +700,6 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
           budget' ← foldlM go budget tys
           maybe (pure budget') (go (budget' - 1) . reductionReducedType) (reduceTyFamApp_maybe env Nominal tc tys)
       | Just (f, x) ← splitAppTy_maybe ty = foldlM go budget [f, x]
-      | Just (_, mult, arg, res) ← splitFunTy_maybe ty = foldlM go budget [mult, arg, res]
       | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM go budget [varType tv, body]
       | Just (ty', _) ← splitCastTy_maybe ty = go budget ty'
       | otherwise = pure budget
