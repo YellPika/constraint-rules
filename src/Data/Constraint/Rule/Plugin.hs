@@ -200,7 +200,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     )
 
   trace @"Equalities"
-    (ppr (map (\x → hsep [ppr x, "∷", ppr (coercionKind x)]) ?equalities))
+    (ppr (?equalities Functor.<&> \x → hsep [ppr x, "∷", ppr (coercionKind x)]))
 
   (cachedTys, givens') ←
     partitionEithers
@@ -263,7 +263,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       ( sortOn
           ruleUsage
           ( specifieds
-              ++ filter (\rule → (ruleUsage rule, varName (ruleDef rule)) `notElem` ignored) defaults
+              ++ [rule | rule ← defaults, (ruleUsage rule, varName (ruleDef rule)) `notElem` ignored]
           )
       , remaining
       )
@@ -457,7 +457,11 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                       | not noWanteds
                       , (ct, child, lhsState) ← lhsMatches
                       , let premises = map (substTyAddInScope (castedSubst lhsState)) ruleCts
-                            ps = filter (\p → all (\(ec, _) → null (runStateT (match p ec) lhsState)) (givenGoals givens'')) premises
+                            ps =
+                              [ p
+                              | p ← premises
+                              , all (\(ec, _) → null (runStateT (match p ec) lhsState)) (givenGoals givens'')
+                              ]
                       , eqType child (ctPred ct)
                       , null (premiseMatches lhsState)
                       ]
@@ -772,7 +776,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     let evs = zipWith (\ct x → unmap (ctPred ct) (sel (mkApps (ctEvExpr ev) givens0) vars x)) wanteds0 vars
     trace @"EmitGivens"
       ( hang (text "Adding") 4 (ppr ev)
-          $$ hang (text "Replacing") 4 (ppr (map (\e → hsep [ppr e, "∷", ppr (exprType e)]) evs))
+          $$ hang (text "Replacing") 4 (ppr (evs Functor.<&> \e → hsep [ppr e, "∷", ppr (exprType e)]))
       )
 
     pure (pluginOk (zip (map EvExpr evs) wanteds0) [mkNonCanonical ev])
