@@ -268,10 +268,10 @@ match template ec = matchEquiv (flip match) ec template
 -- given.
 matchAny ∷ Types → [(EquivClass, a)] → StateT MatchState [] [(a, Coercion)]
 matchAny templates goals =
-  concat <$> forM templates \template → do
+  forM templates \template → do
     (goal, x) ← lift goals
     coe ← match template goal
-    pure [(x, coe)]
+    pure (x, coe)
 
 data Rule = Rule
   { ruleDef ∷ Var
