@@ -756,9 +756,9 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
           else do
             openEv ← caseDictExpr ruleExpr Var
             baseResult ← emitGivens evBinds ruleLoc [openEv, cachedEv] otherWanteds
-            case coWanteds of
-              [] → pure baseResult
-              _ → do
+            if null coWanteds
+              then pure baseResult
+              else do
                 -- Wanted evidence that mentions a solver coercion hole cannot be
                 -- bundled with the remaining wanteds: the hole is extracted from
                 -- the bundle’s own result, so bundling creates a type-level cycle
