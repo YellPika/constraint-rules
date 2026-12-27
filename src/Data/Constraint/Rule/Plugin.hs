@@ -298,7 +298,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                           evs ← traverse (newWanted (bumpCtLocDepth (ctLoc ct)) . substTyAddInScope σ') ruleCts
                           trace @"Intro" (applying "Intro" σ')
 
-                          openEv ← caseDictExpr (mkRuleExpr ruleDef (reverse ts) (map ctEvExpr evs)) Var
+                          openEv ← caseDictExpr (Var ruleDef `mkTyApps` reverse ts `mkApps` map ctEvExpr evs) Var
                           -- The rule's evidence proves the goal as written, while the match
                           -- connects its canonical form to the wanted; chain the goal's reduction
                           -- and the instantiation's reduction in front of the match's coercion to
@@ -319,9 +319,9 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                         emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
                     | not (null wanteds)
                     , (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens'')) ruleState
-                    , args ← maybeToList (typeArgs (castedSubst matchState) ruleVars)
-                    , let ruleExpr = mkRuleExpr ruleDef args (map castEvidence evs)
-                    , not (isCached (dictGoal ruleExpr))
+                    , args ← maybeToList (traverse (lookupTyVar (castedSubst matchState)) ruleVars)
+                    , let ruleExpr = Var ruleDef `mkTyApps` args `mkApps` map castEvidence evs
+                    , not (any (eqType (dictGoal ruleExpr)) ?cached)
                     ]
                   )
                 SimplGoal lhs rhs →
@@ -418,7 +418,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                       | (ct, _, lhsState) ← lhsMatches
                       , (evs, matchState) ← premiseMatches lhsState
                       , let σ' = castedSubst matchState
-                            ruleExpr = mkRuleExpr ruleDef (fromMaybe [] (typeArgs σ' ruleVars)) (map castEvidence evs)
+                            ruleExpr = Var ruleDef `mkTyApps` fromMaybe [] (traverse (lookupTyVar σ') ruleVars) `mkApps` map castEvidence evs
                             goal = dictGoal ruleExpr
                             source = ctPred ct
                             lhs' = substTyAddInScope σ' lhs
@@ -432,7 +432,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                                 (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys (kindDom . typeKind)))
                                 mkAppTy
                                 source
-                      , not (isCached goal)
+                      , not (any (eqType goal) ?cached)
                       ]
                     failures =
                       [ addWarningMessageAt
@@ -673,8 +673,6 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
           cache ← readIORef ?cache
           maybe (length cache <$ writeIORef ?cache (cache ++ [t])) pure (findIndex (eqType t) cache)
 
-  isCached t = any (eqType t) ?cached
-
   -- \| Canonicalizes a type with 'normaliseType', provided a bounded structural
   -- traversal first establishes that reducing its type family applications
   -- terminates within the budget.
@@ -709,17 +707,10 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   localId = flip mkLocalId ManyTy
 
   -- \| A wildcard local binder, with the argument flag the plugin always uses.
-  valBinder = mkWildValBinder ManyTy
-
   givenGoals cts = [(equivClass (ctPred ct), ctEvidence ct) | ct ← cts]
 
   -- \| Cast evidence along the coercion its goal was reached by.
   castEvidence (ev, coe) = mkCast (ctEvExpr ev) (mkSubCo coe)
-
-  mkRuleExpr ruleDef args evs =
-    Var ruleDef
-      `mkTyApps` args
-      `mkApps` evs
 
   -- \| The constraint a rule dictionary proves, which is the type argument of the
   -- dictionary's type constructor.
@@ -729,12 +720,10 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
   caseDictExpr dictExpr body = do
     dict ← (`localId` goal) <$> unsafeTcPluginTcM (newName (mkVarOcc "dict"))
-    pure (mkSingleAltCase dictExpr (valBinder (exprType dictExpr)) (DataAlt dictDataCon) [dict] (body dict))
+    pure (mkSingleAltCase dictExpr (mkWildValBinder ManyTy (exprType dictExpr)) (DataAlt dictDataCon) [dict] (body dict))
    where
     (dictTc, [goal]) = splitTyConApp (exprType dictExpr)
     [dictDataCon] = tyConDataCons dictTc
-
-  typeArgs = traverse . lookupTyVar
 
   emitGivens evBinds0 loc givens0 [] =
     pluginOk [] . map mkNonCanonical <$> traverse (newGiven evBinds0 loc <$> exprType <*> id) givens0
@@ -749,7 +738,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
             , \e xs x →
                 mkSingleAltCase
                   e
-                  (valBinder (exprType e))
+                  (mkWildValBinder ManyTy (exprType e))
                   (DataAlt (classDataCon tupleCls))
                   xs
                   (Var x)
@@ -847,9 +836,6 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       | Just t ← lookupTyVar σ x = extendTvSubstAndInScope σ x (mkCastTy t co)
       | otherwise = σ
 
-  castMatched kindCo t coe =
-    if isReflCo kindCo then coe else mkTransCo coe (mkGReflRightCo Nominal t kindCo)
-
   match ∷ Type → EquivClass → StateT MatchState [] Coercion
   match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template = do
     st ← get
@@ -857,7 +843,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       Just t → do
         coe ← lift (maybeToList (goal `containsCo` t))
         pure case lookup x (matchCasts st) of
-          Just kindCo → castMatched kindCo t coe
+          Just kindCo → if isReflCo kindCo then coe else mkTransCo coe (mkGReflRightCo Nominal t kindCo)
           Nothing → coe
       Nothing →
         let (t, coe) = firstRep goal
@@ -865,7 +851,10 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
          in do
               put st{matchSubst = σ'}
               kindCo ← match (substTyAddInScope σ' (varType x)) goalKind
-              state \st' → (castMatched kindCo t coe, st'{matchCasts = (x, kindCo) : matchCasts st'})
+              state \st' →
+                ( if isReflCo kindCo then coe else mkTransCo coe (mkGReflRightCo Nominal t kindCo)
+                , st'{matchCasts = (x, kindCo) : matchCasts st'}
+                )
   match template ec = matchEquiv (flip match) ec template
 
   -- \| Matches templates against the givens without consuming them, so
