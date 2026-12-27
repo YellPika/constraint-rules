@@ -340,6 +340,19 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
   checkRuleVars ruleElt spn name kind ruleVars ruleCts ruleGoal
   pure Rule{ruleState = MatchState emptySubst [], ..}
  where
+  -- \| Malformed default rules must not break modules that merely import them.
+  reportRuleError ruleElt' spn' doc = do
+    lift $
+      maybe
+        (addErrorMessageAt spn' doc)
+        ( const do
+            (gblEnv, _) ← getEnvs
+            addWarningMessageAt spn' $
+              doc $$ (text "Ignoring this default rule while compiling" <+> ppr (tcg_mod gblEnv))
+        )
+        ruleElt'
+    empty
+
   -- Ensures that every quantified variable of a derivation or simplification
   -- rule can be determined by matching the rule.
   checkRuleVars _ _ _ Intro _ _ _ = pure ()
@@ -388,20 +401,6 @@ makeRule ruleElt ruleLoc kind name = runMaybeT do
    where
     spn' = nameSrcSpan name'
   ruleSpan Nothing loc _ = pure (srcSpanOf loc)
-
--- | Malformed default rules must not break modules that merely import them.
-reportRuleError ∷ Messages ⇒ RuleElt → SrcSpan → SDoc → RuleM a
-reportRuleError ruleElt spn doc = do
-  lift $
-    maybe
-      (addErrorMessageAt spn doc)
-      ( const do
-          (gblEnv, _) ← getEnvs
-          addWarningMessageAt spn $
-            doc $$ (text "Ignoring this default rule while compiling" <+> ppr (tcg_mod gblEnv))
-      )
-      ruleElt
-  empty
 
 -- | Canonicalizes a type with 'normaliseType', provided a bounded structural
 -- traversal first establishes that reducing its type family applications
