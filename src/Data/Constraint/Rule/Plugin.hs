@@ -136,75 +136,6 @@ data EquivInst
   | ETyCon TyCon [EquivClass]
   | EAtomic Type
 
-firstRep ∷ EquivClass → (Type, Coercion)
-firstRep (EquivClass ((t₀, coe₀) :| _) _) = second (mkTransCo coe₀) (go t₀)
- where
-  go (EApp t u) =
-    case firstRep t of
-      (t', coet) → bimap (mkAppTy t') (mkAppCo coet) (firstRep u)
-  go (ETyCon c ts) =
-    bimap (mkTyConApp c) (mkTyConAppCo Nominal c) (Functor.unzip (map firstRep ts))
-  go (EAtomic t) = (t, mkNomReflCo t)
-
-containsCo ∷ Alternative f ⇒ EquivClass → Type → f Coercion
-containsCo = matchEquiv containsCo
-
--- | Match an 'EquivClass' structurally against a type, using the given
--- recursive matcher for subterms.
-matchEquiv ∷ Alternative f ⇒ (EquivClass → Type → f Coercion) → EquivClass → Type → f Coercion
-matchEquiv rec (EquivClass ty' _) ty = asum (go <$> ty')
- where
-  go (EApp t' u', coe)
-    | Just (t, u) ← splitAppTy_maybe ty =
-        (\coe₁ coe₂ → mkTransCo coe (mkAppCo coe₁ coe₂))
-          <$> rec t' t
-          <*> rec u' u
-  go (ETyCon c' ts', coe)
-    | Just (c, ts) ← splitTyConApp_maybe ty
-    , c == c'
-    , length ts == length ts' =
-        mkTransCo coe . mkTyConAppCo Nominal c <$> zipWithM rec ts' ts
-  go (EAtomic t, coe) | eqType t ty = pure coe
-  go _ = empty
-
-equivClass ∷ Equalities ⇒ Type → EquivClass
-equivClass = go ?equalities
- where
-  go [] t = sing t
-  go (eq@(coercionKind → Pair lhs rhs) : eqs) t =
-    close eq (go eqs lhs) (go eqs rhs) (go eqs t)
-
-  sing ty = EquivClass ((ty', mkNomReflCo ty) :| []) (sing (typeKind ty))
-   where
-    ty'
-      | Just (t, u) ← splitAppTy_maybe ty = EApp (sing t) (sing u)
-      | Just (c, ts) ← splitTyConApp_maybe ty = ETyCon c (map sing ts)
-      | otherwise = EAtomic ty
-
-  close co lhs@(EquivClass lhs' _) rhs@(EquivClass rhs' _) = merge
-   where
-    merge c@(EquivClass (t :| ts) k) =
-      EquivClass
-        (fmap (first mergeInst) (t :| (ts ++ lhs'' ++ rhs'')))
-        (merge k)
-     where
-      clhs = c `containsCo` (fst . firstRep) lhs
-      crhs = c `containsCo` (fst . firstRep) rhs
-      lhs''
-        | Just co' ← crhs
-        , Nothing ← clhs =
-            map (fmap (mkTransCo (mkTransCo co' (mkSymCo co)))) (toList lhs')
-        | otherwise = []
-      rhs''
-        | Just co' ← clhs
-        , Nothing ← crhs =
-            map (fmap (mkTransCo (mkTransCo co' co))) (toList rhs')
-        | otherwise = []
-
-    mergeInst (EApp t u) = EApp (merge t) (merge u)
-    mergeInst (ETyCon c ts) = ETyCon c (map merge ts)
-    mergeInst (EAtomic t) = EAtomic t
-
 -- | Matching threads both the substitution and the kind coercion each rule
 -- variable was instantiated along. The substitution stores the goal's raw type
 -- for later matching, while the kind coercion records how to cast that type to
@@ -213,48 +144,6 @@ data MatchState = MatchState
   { matchSubst ∷ Subst
   , matchCasts ∷ [(TyVar, Coercion)]
   }
-
--- | The substitution with every matched type cast to its rule variable's
--- declared kind.
-castedSubst ∷ MatchState → Subst
-castedSubst (MatchState subst casts) = foldl' castVar subst casts
- where
-  castVar σ (x, co)
-    | isReflCo co = σ
-    | Just t ← lookupTyVar σ x = extendTvSubstAndInScope σ x (mkCastTy t co)
-    | otherwise = σ
-
-castMatched ∷ Coercion → Type → Coercion → Coercion
-castMatched kindCo t coe =
-  if isReflCo kindCo then coe else mkTransCo coe (mkGReflRightCo Nominal t kindCo)
-
-match ∷ Type → EquivClass → StateT MatchState [] Coercion
-match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template = do
-  st ← get
-  case lookupTyVar (matchSubst st) x of
-    Just t → do
-      coe ← maybe empty pure (goal `containsCo` t)
-      pure case lookup x (matchCasts st) of
-        Just kindCo → castMatched kindCo t coe
-        Nothing → coe
-    Nothing →
-      let (t, coe) = firstRep goal
-          σ' = extendTvSubstAndInScope (matchSubst st) x t
-       in do
-            put st{matchSubst = σ'}
-            kindCo ← match (substTyAddInScope σ' (varType x)) goalKind
-            state \st' → (castMatched kindCo t coe, st'{matchCasts = (x, kindCo) : matchCasts st'})
-match template ec = matchEquiv (flip match) ec template
-
--- | Matches templates against the givens without consuming them, so
--- coinciding premises (e.g. @(C a, C a)@) can be discharged from a single
--- given.
-matchAny ∷ Types → [(EquivClass, a)] → StateT MatchState [] [(a, Coercion)]
-matchAny templates goals =
-  forM templates \template → do
-    (goal, x) ← lift goals
-    coe ← match template goal
-    pure (x, coe)
 
 data Rule = Rule
   { ruleDef ∷ Var
@@ -933,3 +822,111 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     outputs = map (remap . ctPred) wanteds0
 
   pluginOk = TcPluginSolveResult []
+
+  firstRep (EquivClass ((t₀, coe₀) :| _) _) = second (mkTransCo coe₀) (go t₀)
+   where
+    go (EApp t u) =
+      case firstRep t of
+        (t', coet) → bimap (mkAppTy t') (mkAppCo coet) (firstRep u)
+    go (ETyCon c ts) =
+      bimap (mkTyConApp c) (mkTyConAppCo Nominal c) (Functor.unzip (map firstRep ts))
+    go (EAtomic t) = (t, mkNomReflCo t)
+
+  containsCo ∷ Alternative f ⇒ EquivClass → Type → f Coercion
+  containsCo = matchEquiv containsCo
+
+  -- \| Match an 'EquivClass' structurally against a type, using the given
+  -- recursive matcher for subterms.
+  matchEquiv ∷ Alternative f ⇒ (EquivClass → Type → f Coercion) → EquivClass → Type → f Coercion
+  matchEquiv rec (EquivClass ty' _) ty = asum (go <$> ty')
+   where
+    go (EApp t' u', coe)
+      | Just (t, u) ← splitAppTy_maybe ty =
+          (\coe₁ coe₂ → mkTransCo coe (mkAppCo coe₁ coe₂))
+            <$> rec t' t
+            <*> rec u' u
+    go (ETyCon c' ts', coe)
+      | Just (c, ts) ← splitTyConApp_maybe ty
+      , c == c'
+      , length ts == length ts' =
+          mkTransCo coe . mkTyConAppCo Nominal c <$> zipWithM rec ts' ts
+    go (EAtomic t, coe) | eqType t ty = pure coe
+    go _ = empty
+
+  equivClass ∷ Equalities ⇒ Type → EquivClass
+  equivClass = go ?equalities
+   where
+    go [] t = sing t
+    go (eq@(coercionKind → Pair lhs rhs) : eqs) t =
+      close eq (go eqs lhs) (go eqs rhs) (go eqs t)
+
+    sing ty = EquivClass ((ty', mkNomReflCo ty) :| []) (sing (typeKind ty))
+     where
+      ty'
+        | Just (t, u) ← splitAppTy_maybe ty = EApp (sing t) (sing u)
+        | Just (c, ts) ← splitTyConApp_maybe ty = ETyCon c (map sing ts)
+        | otherwise = EAtomic ty
+
+    close co lhs@(EquivClass lhs' _) rhs@(EquivClass rhs' _) = merge
+     where
+      merge c@(EquivClass (t :| ts) k) =
+        EquivClass
+          (fmap (first mergeInst) (t :| (ts ++ lhs'' ++ rhs'')))
+          (merge k)
+       where
+        clhs = c `containsCo` (fst . firstRep) lhs
+        crhs = c `containsCo` (fst . firstRep) rhs
+        lhs''
+          | Just co' ← crhs
+          , Nothing ← clhs =
+              map (fmap (mkTransCo (mkTransCo co' (mkSymCo co)))) (toList lhs')
+          | otherwise = []
+        rhs''
+          | Just co' ← clhs
+          , Nothing ← crhs =
+              map (fmap (mkTransCo (mkTransCo co' co))) (toList rhs')
+          | otherwise = []
+
+      mergeInst (EApp t u) = EApp (merge t) (merge u)
+      mergeInst (ETyCon c ts) = ETyCon c (map merge ts)
+      mergeInst (EAtomic t) = EAtomic t
+
+  -- \| The substitution with every matched type cast to its rule variable's
+  -- declared kind.
+  castedSubst (MatchState subst casts) = foldl' castVar subst casts
+   where
+    castVar σ (x, co)
+      | isReflCo co = σ
+      | Just t ← lookupTyVar σ x = extendTvSubstAndInScope σ x (mkCastTy t co)
+      | otherwise = σ
+
+  castMatched kindCo t coe =
+    if isReflCo kindCo then coe else mkTransCo coe (mkGReflRightCo Nominal t kindCo)
+
+  match ∷ Type → EquivClass → StateT MatchState [] Coercion
+  match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template = do
+    st ← get
+    case lookupTyVar (matchSubst st) x of
+      Just t → do
+        coe ← maybe empty pure (goal `containsCo` t)
+        pure case lookup x (matchCasts st) of
+          Just kindCo → castMatched kindCo t coe
+          Nothing → coe
+      Nothing →
+        let (t, coe) = firstRep goal
+            σ' = extendTvSubstAndInScope (matchSubst st) x t
+         in do
+              put st{matchSubst = σ'}
+              kindCo ← match (substTyAddInScope σ' (varType x)) goalKind
+              state \st' → (castMatched kindCo t coe, st'{matchCasts = (x, kindCo) : matchCasts st'})
+  match template ec = matchEquiv (flip match) ec template
+
+  -- \| Matches templates against the givens without consuming them, so
+  -- coinciding premises (e.g. @(C a, C a)@) can be discharged from a single
+  -- given.
+  matchAny ∷ Types → [(EquivClass, a)] → StateT MatchState [] [(a, Coercion)]
+  matchAny templates goals =
+    forM templates \template → do
+      (goal, x) ← lift goals
+      coe ← match template goal
+      pure (x, coe)
