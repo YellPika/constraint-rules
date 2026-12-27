@@ -447,19 +447,19 @@ boundedNormalise env ty = normaliseType env Nominal ty <$ checkNormalises env (1
 -- | Checks that all type family applications reachable from a type reduce
 -- within the given number of steps, returning the remaining budget.
 checkNormalises ∷ FamInstEnvs → Int → Type → Maybe Int
-checkNormalises env budget ty
-  | budget < 0 = Nothing
-  | Just ty' ← coreView ty = checkNormalises env budget ty'
-  | Just (tc, tys) ← splitTyConApp_maybe ty = do
-      budget' ← foldlM (checkNormalises env) budget tys
-      case reduceTyFamApp_maybe env Nominal tc tys of
-        Just (Reduction _ ty') → checkNormalises env (budget' - 1) ty'
-        Nothing → pure budget'
-  | Just (f, x) ← splitAppTy_maybe ty = foldlM (checkNormalises env) budget [f, x]
-  | Just (_, mult, arg, res) ← splitFunTy_maybe ty = foldlM (checkNormalises env) budget [mult, arg, res]
-  | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM (checkNormalises env) budget [varType tv, body]
-  | Just (ty', _) ← splitCastTy_maybe ty = checkNormalises env budget ty'
-  | otherwise = pure budget
+checkNormalises env = go
+ where
+  go budget ty
+    | budget < 0 = Nothing
+    | Just ty' ← coreView ty = go budget ty'
+    | Just (tc, tys) ← splitTyConApp_maybe ty = do
+        budget' ← foldlM go budget tys
+        maybe (pure budget') (go (budget' - 1) . reductionReducedType) (reduceTyFamApp_maybe env Nominal tc tys)
+    | Just (f, x) ← splitAppTy_maybe ty = foldlM go budget [f, x]
+    | Just (_, mult, arg, res) ← splitFunTy_maybe ty = foldlM go budget [mult, arg, res]
+    | Just (tv, body) ← splitForAllTyVar_maybe ty = foldlM go budget [varType tv, body]
+    | Just (ty', _) ← splitCastTy_maybe ty = go budget ty'
+    | otherwise = pure budget
 
 -- | Ensures that every quantified variable of a derivation or simplification
 -- rule can be determined by matching the rule.
