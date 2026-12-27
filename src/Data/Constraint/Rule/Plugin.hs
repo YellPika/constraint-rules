@@ -841,14 +841,16 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
    where
     (prefix, rest) = splitAt (length tvs) xs
     f i tvi x =
-      maybe x (recompute tvi) $
-        find
-          (\(j, tvj) → j /= i && kindDependsOn tvj (mkTyVarTy tvi))
-          (zip [0 ..] (take (length xs) tvs))
-    recompute tvi (j, tvj)
-      | eqType (varType tvj) (mkTyVarTy tvi) = kindOf (xs !! j)
-      | Just p ← proj = p (kindOf (xs !! j))
-      | otherwise = kindOf (xs !! j)
+      maybe
+        x
+        ( \(_, tvj, xj) →
+            let k = kindOf xj
+             in if eqType (varType tvj) (mkTyVarTy tvi) then k else maybe k ($ k) proj
+        )
+        ( find
+            (\(j, tvj, _) → j /= i && kindDependsOn tvj (mkTyVarTy tvi))
+            (zip3 [0 ∷ Int ..] tvs xs)
+        )
     kindDependsOn tvj kv =
       eqType (varType tvj) kv
         || case splitFunTy_maybe (varType tvj) of
