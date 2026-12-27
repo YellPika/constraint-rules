@@ -276,15 +276,17 @@ data Rule = Rule
 
 instance Outputable Rule where
   ppr Rule{..} =
-    ppr ruleDef
-      <+> ppr [(var, t) | var ← ruleVars, Just t ← [lookupTyVar ruleArgs var]]
-      <+> "∷"
-      <+> "∀"
-      <+> ppr ruleVars
-      <+> "."
-      <+> ppr ruleCts
-      <+> "⇒"
-      <+> ppr ruleGoal
+    hsep
+      [ ppr ruleDef
+      , ppr [(var, t) | var ← ruleVars, Just t ← [lookupTyVar ruleArgs var]]
+      , "∷"
+      , "∀"
+      , ppr ruleVars
+      , "."
+      , ppr ruleCts
+      , "⇒"
+      , ppr ruleGoal
+      ]
 
 ruleUsage ∷ Rule → RuleUsage
 ruleUsage Rule{ruleGoal = IntroGoal _ _} = Intro
@@ -305,9 +307,9 @@ data RuleGoal
   | SimplGoal Type Type
 
 instance Outputable RuleGoal where
-  ppr (IntroGoal goal _) = ppr goal <+> "(Intro)"
-  ppr (DerivGoal goal) = ppr goal <+> "(Deriv)"
-  ppr (SimplGoal lhs rhs) = ppr lhs <+> "~" <+> ppr rhs <+> "(Simpl)"
+  ppr (IntroGoal goal _) = hsep [ppr goal, "(Intro)"]
+  ppr (DerivGoal goal) = hsep [ppr goal, "(Deriv)"]
+  ppr (SimplGoal lhs rhs) = hsep [ppr lhs, "~", ppr rhs, "(Simpl)"]
 
 findRules ∷ (Definitions, Equalities, Messages, TraceKeys) ⇒ [Ct] → TcPluginM ([Rule], [Ct])
 findRules givens = do
@@ -416,7 +418,7 @@ parseRuleType ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan →
 parseRuleType _ _ _ (tcSplitForAllTyVars → (vars, tcSplitPhiTy → (cts, DictTy [t]))) = pure (vars, cts, t)
 parseRuleType ruleElt spn name t =
   reportRuleError ruleElt spn $
-    hang "Malformatted Use constraint:" 4 (ppr name <+> "∷" <+> ppr t)
+    hang "Malformatted Use constraint:" 4 (hsep [ppr name, "∷", ppr t])
 
 parseRuleGoal ∷ (Definitions, Messages) ⇒ Maybe GlobalRdrElt → SrcSpan → Name → RuleUsage → Type → MaybeT TcPluginM RuleGoal
 -- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
@@ -436,7 +438,7 @@ parseRuleGoal _ _ _ Simpl (EqTy [_, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal _ _ _ Simpl (HEqTy [_, _, lhs, rhs]) = pure (SimplGoal lhs rhs)
 parseRuleGoal ruleElt spn name kind goal =
   reportRuleError ruleElt spn $
-    hang ("Rule" <+> quotes (ppr name) <+> "has invalid" <+> ppr kind <+> "goal:") 4 (ppr goal)
+    hang (hsep ["Rule", quotes (ppr name), "has invalid", ppr kind, "goal:"]) 4 (ppr goal)
 
 -- | Canonicalizes a type with 'normaliseType', provided a bounded structural
 -- traversal first establishes that reducing its type family applications
@@ -474,7 +476,7 @@ checkRuleVars ruleElt spn name _ vars cts goal = do
         vars
   unless (null missing)
     $ reportRuleError ruleElt spn
-    $ hang ("Rule" <+> quotes (ppr name) <+> "has type variables that cannot be inferred by matching the rule:") 4 (ppr missing)
+    $ hang (hsep ["Rule", quotes (ppr name), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing)
 
 checkArgs ∷ (Equalities, Messages) ⇒ SrcSpan → Subst → Type → [Var] → [Type] → MaybeT TcPluginM [(TyVar, Coercion)]
 checkArgs _ _ _ _ [] = pure []
@@ -563,7 +565,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
         ]
 
   trace @"Equalities" $
-    ppr (map (\x → ppr x <+> text "∷" <+> ppr (coercionKind x)) ?equalities)
+    ppr (map (\x → hsep [ppr x, "∷", ppr (coercionKind x)]) ?equalities)
 
   (cachedTys, givens') ←
     partitionEithers
@@ -771,7 +773,7 @@ applyRule _env evBinds givens wanteds rule@Rule{ruleGoal = SimplGoal lhs rhs, ..
             ps = filter (\p → all (\(ec, _) → null (runStateT (match p ec) lhsState)) (givenGoals givens)) premises
         addWarningMessageAt (ctSpan ct) $
           hang
-            (text "Rule" <+> quotes (ppr ruleDef) <+> text "could not discharge its premises:")
+            (hsep ["Rule", quotes (ppr ruleDef), "could not discharge its premises:"])
             4
             (vcat (map ppr (if null ps then premises else ps)))
         pure (pluginOk [] [])
@@ -947,7 +949,7 @@ emitGivens _ loc givens wanteds = do
   let evs = zipWith (\ct x → unmap (ctPred ct) (sel (mkApps (ctEvExpr ev) givens) vars x)) wanteds vars
   trace @"EmitGivens" $
     hang (text "Adding") 4 (ppr ev)
-      $$ hang (text "Replacing") 4 (ppr (map (\e → ppr e <+> text "∷" <+> ppr (exprType e)) evs))
+      $$ hang (text "Replacing") 4 (ppr (map (\e → hsep [ppr e, "∷", ppr (exprType e)]) evs))
 
   pure (pluginOk (zip (map EvExpr evs) wanteds) [mkNonCanonical ev])
 
