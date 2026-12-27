@@ -33,12 +33,11 @@ import Data.Foldable (traverse_)
 import qualified Data.Functor as Functor
 import Data.IORef
 import Data.List (find, findIndex, nub, partition, sort, sortOn)
-import Data.List.NonEmpty (NonEmpty (..), head, toList)
+import Data.List.NonEmpty (NonEmpty (..), toList)
 import Data.Proxy
 import GHC.Core.TyCo.Rep (UnivCoProvenance (PluginProv))
 import GHC.Definitions.TH
 import GHC.TypeLits
-import Prelude hiding (head)
 
 makeDefinitions
   [ ''Dict
@@ -139,16 +138,15 @@ data EquivInst
   | ETyCon TyCon [EquivClass]
   | EAtomic Type
 
-flatten ∷ EquivClass → NonEmpty (Type, Coercion)
-flatten (EquivClass reps _) =
-  reps >>= \(t₀, coe₀) → second (mkTransCo coe₀) <$> go t₀
+firstRep ∷ EquivClass → (Type, Coercion)
+firstRep (EquivClass ((t₀, coe₀) :| _) _) = second (mkTransCo coe₀) (go t₀)
  where
-  go (EApp t u) = do
-    (t', coet) ← flatten t
-    bimap (mkAppTy t') (mkAppCo coet) <$> flatten u
+  go (EApp t u) =
+    case firstRep t of
+      (t', coet) → bimap (mkAppTy t') (mkAppCo coet) (firstRep u)
   go (ETyCon c ts) =
-    bimap (mkTyConApp c) (mkTyConAppCo Nominal c) . Functor.unzip <$> traverse flatten ts
-  go (EAtomic t) = (t, mkNomReflCo t) :| []
+    bimap (mkTyConApp c) (mkTyConAppCo Nominal c) (Functor.unzip (map firstRep ts))
+  go (EAtomic t) = (t, mkNomReflCo t)
 
 containsCo ∷ Alternative f ⇒ EquivClass → Type → f Coercion
 containsCo = matchEquiv containsCo
@@ -178,7 +176,7 @@ equivClass = go ?equalities
   go (eq@(coercionKind → Pair lhs rhs) : eqs) t =
     close eq (go eqs lhs) (go eqs rhs) (go eqs t)
 
-  repr = fst . head . flatten
+  repr = fst . firstRep
 
   sing ty = EquivClass ((ty', mkNomReflCo ty) :| []) (sing (typeKind ty))
    where
@@ -245,7 +243,7 @@ match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template
         Just kindCo → castMatched kindCo t coe
         Nothing → coe
     Nothing → do
-      let (t, coe) = head (flatten goal)
+      let (t, coe) = firstRep goal
           σ = matchSubst st
           σ' = extendTvSubstAndInScope σ x t
       put st{matchSubst = σ'}
