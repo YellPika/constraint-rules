@@ -233,33 +233,17 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   applyRules evBinds givens'' wanteds rules
  where
   findRules givens0 = do
-    ignored ← findIgnored givens0
-    (specifieds, givens') ← findSpecifiedRules givens0
-    defaults ← findDefaultRules
-    -- Specified rules take precedence over default rules. Ignore constraints
-    -- only suppress default rules; explicitly requested rules still apply.
-    pure
-      ( sortOn
-          ruleUsage
-          ( specifieds
-              ++ filter (\rule → (ruleUsage rule, varName (ruleDef rule)) `notElem` ignored) defaults
-          )
-      , givens'
-      )
-   where
-    ruleUsage Rule{ruleGoal = IntroGoal _ _} = Intro
-    ruleUsage Rule{ruleGoal = DerivGoal _} = Deriv
-    ruleUsage Rule{ruleGoal = SimplGoal _ _} = Simpl
-
-    findIgnored =
-      mapMaybeM \ct → case ctPred ct of
-        IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]] →
-          fmap (kind,) <$> lookupName (ctSpan ct) md var
-        t@(IgnoreTy _) →
-          Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Ignore constraint:" 4 (ppr t))
-        _ → pure Nothing
-
-    findSpecifiedRules cts =
+    ignored ←
+      mapMaybeM
+        ( \ct → case ctPred ct of
+            IgnoreTy [RuleUsageTy kind, RuleNameTy [StrLitTy md, StrLitTy var]] →
+              fmap (kind,) <$> lookupName (ctSpan ct) md var
+            t@(IgnoreTy _) →
+              Nothing <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Ignore constraint:" 4 (ppr t))
+            _ → pure Nothing
+        )
+        givens0
+    (specifieds, givens') ←
       partitionEithers
         <$> traverse
           ( \ct → case ctPred ct of
@@ -274,9 +258,8 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                 Right ct <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
               _ → pure (Right ct)
           )
-          cts
-
-    findDefaultRules = do
+          givens0
+    defaults ← do
       topEnv ← getTopEnv
       annEnv ← tcPluginIO (prepareAnnotations topEnv Nothing)
 
@@ -297,6 +280,20 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
             makeRule (Just elt) loc kind name
         )
         annotd
+    -- Specified rules take precedence over default rules. Ignore constraints
+    -- only suppress default rules; explicitly requested rules still apply.
+    pure
+      ( sortOn
+          ruleUsage
+          ( specifieds
+              ++ filter (\rule → (ruleUsage rule, varName (ruleDef rule)) `notElem` ignored) defaults
+          )
+      , givens'
+      )
+   where
+    ruleUsage Rule{ruleGoal = IntroGoal _ _} = Intro
+    ruleUsage Rule{ruleGoal = DerivGoal _} = Deriv
+    ruleUsage Rule{ruleGoal = SimplGoal _ _} = Simpl
 
   makeRule ruleElt ruleLoc kind name = runMaybeT do
     ruleDef ←
