@@ -565,12 +565,10 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   makeRule ruleElt ruleLoc kind name = runMaybeT do
     ruleDef ←
       MaybeT do
-        local ← unsafeTcPluginTcM (tcLookupLcl_maybe name)
-        case local of
+        unsafeTcPluginTcM (tcLookupLcl_maybe name) >>= \case
           Just ATcId{..} → pure (Just tct_id)
-          _ → do
-            global ← unsafeTcPluginTcM (tcLookupImported_maybe name)
-            case global of
+          _ →
+            unsafeTcPluginTcM (tcLookupImported_maybe name) >>= \case
               Succeeded (AnId x) → pure (Just x)
               _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
     spn ← lift (ruleSpan ruleElt ruleLoc name)
@@ -664,9 +662,8 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
               )
           )
           *> empty
-  lookupName spn mdName occ = do
-    result ← findImportedModule (mkModuleNameFS mdName) NoPkgQual
-    case result of
+  lookupName spn mdName occ =
+    findImportedModule (mkModuleNameFS mdName) NoPkgQual >>= \case
       Found _ md → Just <$> lookupOrig md (mkVarOccFS occ)
       FoundMultiple _ → bad "Found multiple modules named"
       _ → bad "Could not find a module named"
