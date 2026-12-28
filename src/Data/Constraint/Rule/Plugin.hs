@@ -30,9 +30,9 @@ import Control.Monad.Trans.State
 import Data.Bifunctor
 import Data.Constraint
 import Data.Either (partitionEithers)
-import qualified Data.Functor as Functor
 import Data.IORef
 import Data.List (find, findIndex, nub, partition, sort, sortOn)
+import qualified Data.List as List
 import Data.List.NonEmpty (NonEmpty (..), toList)
 import Data.Proxy
 import GHC.Core.TyCo.Rep (UnivCoProvenance (PluginProv))
@@ -765,7 +765,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       case firstRep t of
         (t', coet) → bimap (mkAppTy t') (mkAppCo coet) (firstRep u)
     go (ETyCon c ts) =
-      bimap (mkTyConApp c) (mkTyConAppCo Nominal c) (Functor.unzip (map firstRep ts))
+      bimap (mkTyConApp c) (mkTyConAppCo Nominal c) (List.unzip (map firstRep ts))
     go (EAtomic t) = (t, mkNomReflCo t)
 
   containsCo = matchEquiv containsCo
