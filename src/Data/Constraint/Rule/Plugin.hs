@@ -200,7 +200,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     )
 
   trace @"Equalities"
-    (ppr (?equalities Functor.<&> \x → hsep [ppr x, "∷", ppr (coercionKind x)]))
+    (ppr [hsep [ppr x, "∷", ppr (coercionKind x)] | x ← ?equalities])
 
   (cachedTys, givens') ←
     partitionEithers
@@ -746,7 +746,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     let evs = zipWith (\ct x → unmap (ctPred ct) (sel (mkApps (ctEvExpr ev) givens0) vars x)) wanteds0 vars
     trace @"EmitGivens"
       ( hang (text "Adding") 4 (ppr ev)
-          $$ hang (text "Replacing") 4 (ppr (evs Functor.<&> \e → hsep [ppr e, "∷", ppr (exprType e)]))
+          $$ hang (text "Replacing") 4 (ppr [hsep [ppr e, "∷", ppr (exprType e)] | e ← evs])
       )
 
     pure (pluginOk (zip (map EvExpr evs) wanteds0) [mkNonCanonical ev])
