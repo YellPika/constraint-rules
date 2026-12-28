@@ -551,13 +551,14 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
  where
   makeRule ruleElt ruleLoc kind name = runMaybeT do
     ruleDef ←
-      MaybeT do
-        unsafeTcPluginTcM (tcLookupLcl_maybe name) >>= \case
-          Just ATcId{..} → pure (Just tct_id)
-          _ →
-            unsafeTcPluginTcM (tcLookupImported_maybe name) >>= \case
-              Succeeded (AnId x) → pure (Just x)
-              _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
+      MaybeT
+        ( unsafeTcPluginTcM (tcLookupLcl_maybe name) >>= \case
+            Just ATcId{..} → pure (Just tct_id)
+            _ →
+              unsafeTcPluginTcM (tcLookupImported_maybe name) >>= \case
+                Succeeded (AnId x) → pure (Just x)
+                _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
+        )
     spn ← lift (ruleSpan ruleElt ruleLoc name)
     (ruleVars, ruleCts, goalTy) ←
       case tcSplitForAllTyVars (varType ruleDef) of
