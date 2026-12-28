@@ -656,9 +656,8 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     bad msg = Nothing <$ addErrorMessageAt spn (msg <+> quotes (ppr mdName))
 
   combineResults =
-    foldr
+    foldr1
       (\(TcPluginSolveResult _ solved new) (TcPluginSolveResult _ solved' new') → pluginOk (solved ++ solved') (new ++ new'))
-      (pluginOk [] [])
 
   -- \| The givens0 as goals to match rule premises against, each paired with the
   -- evidence it carries.
