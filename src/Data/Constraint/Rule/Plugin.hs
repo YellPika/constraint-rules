@@ -591,16 +591,13 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
           filter
             (`notElem` tyCoVarsOfTypesList ((case ruleGoal of SimplGoal lhs _ → lhs : ruleCts; _ → ruleCts) ++ map varType ruleVars))
             ruleVars
-    case kind of
-      Intro → pure ()
-      _ →
-        if null missing
-          then pure ()
-          else
-            reportRuleError
-              ruleElt
-              spn
-              (hang (hsep ["Rule", quotes (ppr name), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing))
+    unless
+      (kind == Intro || null missing)
+      ( reportRuleError
+          ruleElt
+          spn
+          (hang (hsep ["Rule", quotes (ppr name), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing))
+      )
     pure Rule{ruleState = MatchState emptySubst [], ..}
    where
     -- \| Malformed default rules must not break modules that merely import them.
