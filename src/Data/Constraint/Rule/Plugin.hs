@@ -448,7 +448,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                             ps =
                               [ p
                               | p ← premises
-                              , all (\(ec, _) → null (runStateT (match p ec) lhsState)) (givenGoals givens'')
+                              , all (null . flip runStateT lhsState . match p . fst) (givenGoals givens'')
                               ]
                       , eqType child (ctPred ct)
                       , null (premiseMatches lhsState)
@@ -495,7 +495,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                         ( \tvi x →
                             maybe
                               x
-                              (\(_, xj) → kindOf xj)
+                              (kindOf . snd)
                               ( find
                                   (\(tvj, _) → tvj /= tvi && eqType (kindDom (varType tvj)) (mkTyVarTy tvi))
                                   (zip tvs xs)
@@ -509,12 +509,11 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                       t
                         : concatMap
                           children
-                          ( case t of
-                              (splitAppTy_maybe → Just (t₁, t₂)) → [t₁, t₂]
-                              (splitTyConApp_maybe → Just (_, ts)) → ts
-                              (splitCastTy_maybe → Just (t₁, _)) → [t₁]
-                              _ → []
-                          )
+                          case t of
+                            (splitAppTy_maybe → Just (t₁, t₂)) → [t₁, t₂]
+                            (splitTyConApp_maybe → Just (_, ts)) → ts
+                            (splitCastTy_maybe → Just (t₁, _)) → [t₁]
+                            _ → []
 
                     -- \| The domain of a function kind, or the kind itself if it is not a function
                     -- kind. Used to recompute a kind argument whose dependent binder ranges over a
@@ -665,7 +664,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   -- evidence it carries.
 
   cachedTerm t =
-    CachedExpr . (: []) . Type . mkNumLitTy . fromIntegral
+    CachedExpr . pure . Type . mkNumLitTy . fromIntegral
       <$> tcPluginIO
         do
           cache ← readIORef ?cache
@@ -690,7 +689,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       | otherwise = pure budget
 
   goArgs (NilTy [_]) = Just []
-  goArgs (ConsTy [_, RuleArgTy [_, x], xs]) = (x :) <$> goArgs xs
+  goArgs (ConsTy [_, RuleArgTy [_, x], xs]) = (:) x <$> goArgs xs
   goArgs _ = Nothing
 
   ruleUsageTy (IntroTy []) = Just Intro
@@ -733,13 +732,13 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
           tupleCls ← tcLookupClass (cTupleTyConName (length wanteds0))
           pure
             ( mkClassPred tupleCls outputs
-            , \e xs x →
+            , \e xs →
                 mkSingleAltCase
                   e
                   (mkWildValBinder ManyTy (exprType e))
                   (DataAlt (classDataCon tupleCls))
                   xs
-                  (Var x)
+                  . Var
             )
 
     ev ← newWanted loc (mkInvisFunTys (map exprType givens0) output)
@@ -777,7 +776,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
    where
     go (EApp t' u', coe)
       | Just (t, u) ← splitAppTy_maybe ty =
-          (\coe₁ coe₂ → mkTransCo coe (mkAppCo coe₁ coe₂))
+          (mkTransCo coe .) . mkAppCo
             <$> rec t' t
             <*> rec u' u
     go (ETyCon c' ts', coe)
@@ -805,7 +804,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
      where
       merge c@(EquivClass (t :| ts) k) =
         EquivClass
-          (fmap (first mergeInst) (t :| (ts ++ lhs'' ++ rhs'')))
+          (first mergeInst <$> (t :| (ts ++ lhs'' ++ rhs'')))
           (merge k)
        where
         clhs = c `containsCo` (fst . firstRep) lhs
@@ -859,10 +858,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   -- coinciding premises (e.g. @(C a, C a)@) can be discharged from a single
   -- given.
   matchAny templates goals =
-    forM templates \template → do
-      (goal, x) ← lift goals
-      coe ← match template goal
-      pure (x, coe)
+    forM templates \template → lift goals >>= \(goal, x) → (x,) <$> match template goal
 
   addErrorMessageAt spn doc =
     tcPluginIO (modifyIORef' ?messages (first ((spn, doc) :)))
