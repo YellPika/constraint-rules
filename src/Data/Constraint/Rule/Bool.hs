@@ -31,6 +31,7 @@ import Data.Constraint.Rule
 import Data.Type.Bool
 import Data.Type.Equality
 import Data.Type.Ord
+import Unsafe.Coerce (unsafeCoerce)
 
 -- | A singleton for a promoted 'Bool'.
 data IsBool b where
@@ -42,9 +43,7 @@ deriving instance Ord (IsBool b)
 deriving instance Show (IsBool b)
 
 instance TestEquality IsBool where
-  testEquality IsTrue IsTrue = Just Refl
-  testEquality IsFalse IsFalse = Just Refl
-  testEquality _ _ = Nothing
+  testEquality x y = if x == unsafeCoerce y then Just (unsafeCoerce Refl) else Nothing
 
 instance HasDict (KnownBool a) (IsBool a) where
   evidence IsTrue = Dict
@@ -73,10 +72,7 @@ deriving instance Ord (IsOrdering o)
 deriving instance Show (IsOrdering o)
 
 instance TestEquality IsOrdering where
-  testEquality IsLT IsLT = Just Refl
-  testEquality IsEQ IsEQ = Just Refl
-  testEquality IsGT IsGT = Just Refl
-  testEquality _ _ = Nothing
+  testEquality x y = if x == unsafeCoerce y then Just (unsafeCoerce Refl) else Nothing
 
 instance HasDict (KnownOrdering o) (IsOrdering o) where
   evidence IsLT = Dict
