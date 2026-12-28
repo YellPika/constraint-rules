@@ -39,11 +39,11 @@ import Unsafe.Coerce
 
 {-# ANN plusNat Intro #-}
 plusNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m + n))
-plusNat = evidence (Nat.plusNat @m @n)
+plusNat = evidence (Nat.plusNat @m)
 
 {-# ANN minusNat Intro #-}
 minusNat ∷ ∀ m n. (KnownNat m, KnownNat n, n <= m) ⇒ Dict (KnownNat (m - n))
-minusNat = evidence (Nat.minusNat @m @n)
+minusNat = evidence (Nat.minusNat @m)
 
 {-# ANN timesNat Intro #-}
 timesNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m * n))
@@ -69,9 +69,7 @@ gcdNat = evidence (Nat.gcdNat @m @n)
 -- singleton for the condition neither branch can be picked out.
 {-# ANN ifNat Simpl #-}
 ifNat ∷ ∀ b m n. KnownBool b ⇒ Dict (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n))
-ifNat = case isBool @b of
-  IsTrue → Dict
-  IsFalse → Dict
+ifNat = boolCases @b Dict Dict
 
 -- | @KnownOrdering@ for @CmpNat@.
 {-# ANN cmpNat Intro #-}

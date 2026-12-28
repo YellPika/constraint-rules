@@ -13,6 +13,7 @@
 
 module Data.Constraint.Rule.Bool (
   IsBool (IsTrue, IsFalse),
+  boolCases,
   KnownBool (isBool),
   IsOrdering (IsLT, IsEQ, IsGT),
   KnownOrdering (isOrdering),
@@ -30,6 +31,7 @@ import Data.Constraint.Rule
 import Data.Type.Bool
 import Data.Type.Equality
 import Data.Type.Ord
+import Unsafe.Coerce (unsafeCoerce)
 
 -- | A singleton for a promoted 'Bool'.
 data IsBool b where
@@ -41,9 +43,7 @@ deriving instance Ord (IsBool b)
 deriving instance Show (IsBool b)
 
 instance TestEquality IsBool where
-  testEquality IsTrue IsTrue = Just Refl
-  testEquality IsFalse IsFalse = Just Refl
-  testEquality _ _ = Nothing
+  testEquality x y = if x == unsafeCoerce y then Just (unsafeCoerce Refl) else Nothing
 
 instance HasDict (KnownBool a) (IsBool a) where
   evidence IsTrue = Dict
@@ -55,6 +55,7 @@ class KnownBool b where isBool ∷ IsBool b
 instance KnownBool 'True where isBool = IsTrue
 instance KnownBool 'False where isBool = IsFalse
 
+-- | Dispatch on a promoted 'Bool' through its 'KnownBool' singleton.
 boolCases ∷ ∀ b r. KnownBool b ⇒ (b ~ 'True ⇒ r) → (b ~ 'False ⇒ r) → r
 boolCases t f = case isBool @b of
   IsTrue → t
@@ -71,10 +72,7 @@ deriving instance Ord (IsOrdering o)
 deriving instance Show (IsOrdering o)
 
 instance TestEquality IsOrdering where
-  testEquality IsLT IsLT = Just Refl
-  testEquality IsEQ IsEQ = Just Refl
-  testEquality IsGT IsGT = Just Refl
-  testEquality _ _ = Nothing
+  testEquality x y = if x == unsafeCoerce y then Just (unsafeCoerce Refl) else Nothing
 
 instance HasDict (KnownOrdering o) (IsOrdering o) where
   evidence IsLT = Dict

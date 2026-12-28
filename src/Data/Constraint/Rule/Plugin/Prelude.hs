@@ -1,13 +1,10 @@
+{-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE UnicodeSyntax #-}
 
 module Data.Constraint.Rule.Plugin.Prelude (
   module GHC,
-  ctSpan,
-  localId,
-  pluginErrorAt,
+  pluginDiagnostic,
   pluginWarnAt,
-  srcSpanOf,
-  valBinder,
 ) where
 
 import GHC.Builtin.Types.Prim as GHC
@@ -17,7 +14,6 @@ import GHC.Core.Predicate as GHC
 import GHC.Core.Reduction as GHC
 import GHC.Data.Maybe as GHC
 import GHC.Data.Pair as GHC
-import qualified GHC.Data.Strict as GHC.Strict
 import GHC.Iface.Load as GHC
 import GHC.Plugins as GHC hiding (
   Failed,
@@ -56,37 +52,13 @@ import GHC.Tc.Utils.TcType as GHC
 import GHC.Types.Error as GHC hiding (Messages)
 
 pluginDiagnostic ∷ DiagnosticReason → SDoc → TcRnMessage
-pluginDiagnostic reason doc =
-  TcRnUnknownMessage (UnknownDiagnostic (const NoDiagnosticOpts) (mkPlainDiagnostic reason [] doc))
-
--- | Reports a plugin error at a specific source span.
-pluginErrorAt ∷ SrcSpan → SDoc → TcPluginM ()
-pluginErrorAt spn doc =
-  unsafeTcPluginTcM
-    (GHC.addErrAt spn (pluginDiagnostic ErrorWithoutFlag doc))
+pluginDiagnostic reason =
+  TcRnUnknownMessage . UnknownDiagnostic (const NoDiagnosticOpts) . mkPlainDiagnostic reason []
 
 -- | Reports a plugin warning at a specific source span.
 pluginWarnAt ∷ SrcSpan → SDoc → TcPluginM ()
 pluginWarnAt spn doc =
-  unsafeTcPluginTcM
-    ( do
-        ctx ← GHC.getNamePprCtx
-        GHC.addMessages . singleMessage $
-          MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)
-    )
-
--- | A local binder, with the argument flag the plugin always uses.
-localId ∷ Name → Type → Var
-localId n = GHC.mkLocalId n ManyTy
-
--- | A wildcard local binder, with the argument flag the plugin always uses.
-valBinder ∷ Type → Var
-valBinder = GHC.mkWildValBinder ManyTy
-
--- | The source span of a constraint location.
-srcSpanOf ∷ CtLoc → SrcSpan
-srcSpanOf loc = RealSrcSpan (ctLocSpan loc) GHC.Strict.Nothing
-
--- | The source span a constraint was made at.
-ctSpan ∷ Ct → SrcSpan
-ctSpan = srcSpanOf . ctLoc
+  unsafeTcPluginTcM do
+    ctx ← GHC.getNamePprCtx
+    GHC.addMessages
+      (singleMessage (MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)))

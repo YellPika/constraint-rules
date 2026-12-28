@@ -38,5 +38,5 @@ close
     instance TraceKey key ⇒ Trace key
     |]
 
-withTrace ∷ ∀ key a. TraceKey key ⇒ (Trace key ⇒ a) → a
-withTrace x = x
+withTrace ∷ TraceKey key ⇒ (Trace key ⇒ a) → a
+withTrace = id
