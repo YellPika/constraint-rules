@@ -282,9 +282,8 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                     -- stays stuck at its declaration-site form and never matches the wanted.
                     instTemplate = substTyAddInScope (castedSubst ruleState) template
                     (template', instCo) =
-                      maybe
+                      fromMaybe
                         (instTemplate, mkNomReflCo instTemplate)
-                        (\(Reduction co t) → (t, co))
                         (boundedNormalise env instTemplate)
                     step (σ', acc) x
                       | Just t ← lookupTyVar σ' x = pure (σ', t : acc)
@@ -577,7 +576,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     ruleGoal ← case kind of
       Intro → do
         env ← lift (unsafeTcPluginTcM tcGetFamInstEnvs)
-        maybe empty (\(Reduction co ct') → pure (IntroGoal ct' co)) (boundedNormalise env goalTy)
+        maybe empty (pure . uncurry IntroGoal) (boundedNormalise env goalTy)
       Deriv → pure (DerivGoal goalTy)
       Simpl → case goalTy of
         EqTy [_, lhs, rhs] → pure (SimplGoal lhs rhs)
@@ -672,7 +671,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   -- \| Canonicalizes a type with 'normaliseType', provided a bounded structural
   -- traversal first establishes that reducing its type family applications
   -- terminates within the budget.
-  boundedNormalise env t = normaliseType env Nominal t <$ go (1000 ∷ Int) t
+  boundedNormalise env t = (\(Reduction co t') → (t', co)) <$> (normaliseType env Nominal t <$ go (1000 ∷ Int) t)
    where
     -- Checks that all type family applications reachable from a type reduce
     -- within the given number of steps, returning the remaining budget.
