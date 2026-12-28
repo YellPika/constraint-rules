@@ -11,7 +11,7 @@
 module Data.Constraint.Rule.TH (Rule (..), Spec (spec), ref) where
 
 import Data.Class.Closed.TH
-import Data.Coerce (coerce)
+import Data.Coerce
 import Data.Constraint.Rule
 import Data.Proxy
 import Language.Haskell.TH.Lib

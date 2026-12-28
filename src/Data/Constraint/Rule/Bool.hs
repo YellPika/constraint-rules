@@ -31,7 +31,7 @@ import Data.Constraint.Rule
 import Data.Type.Bool
 import Data.Type.Equality
 import Data.Type.Ord
-import Unsafe.Coerce (unsafeCoerce)
+import Unsafe.Coerce
 
 -- | A singleton for a promoted 'Bool'.
 data IsBool b where
