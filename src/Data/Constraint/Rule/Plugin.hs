@@ -796,7 +796,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     go (eq@(coercionKind → Pair lhs rhs) : eqs) t =
       close eq (go eqs lhs) (go eqs rhs) (go eqs t)
 
-    sing ty = EquivClass ((ty', mkNomReflCo ty) :| []) (sing (typeKind ty))
+    sing ty = EquivClass (pure (ty', mkNomReflCo ty)) (sing (typeKind ty))
      where
       ty'
         | Just (t, u) ← splitAppTy_maybe ty = EApp (sing t) (sing u)
