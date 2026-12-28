@@ -29,18 +29,15 @@ import Control.Monad.Trans.Class
 import Control.Monad.Trans.State
 import Data.Bifunctor
 import Data.Constraint
-import Data.Either (partitionEithers)
+import Data.Either
 import Data.IORef
-import Data.List (find, findIndex, nub, partition, sort, sortOn)
-import qualified Data.List as List
-import Data.List.NonEmpty (NonEmpty (..), toList)
+import Data.List
+import qualified Data.List.NonEmpty as NE
 import Data.Proxy
-import GHC.Core.TyCo.Rep (UnivCoProvenance (PluginProv))
+import GHC.Core.TyCo.Rep
 import qualified GHC.Data.Strict as Strict
 import GHC.Definitions.TH
 import GHC.TypeLits
-
-type Types = [Type]
 
 makeDefinitions
   [ ''Dict
@@ -78,8 +75,8 @@ concat
     , makePattern "ConsTy" 'promotedConsDataCon
     ]
 
-type Message = (SrcSpan, SDoc)
-data EquivClass = EquivClass (NonEmpty (EquivInst, Coercion)) EquivClass
+type MsgRef = IORef ([(SrcSpan, SDoc)], [(SrcSpan, SDoc)])
+data EquivClass = EquivClass (NE.NonEmpty (EquivInst, Coercion)) EquivClass
 
 data EquivInst
   = EApp EquivClass EquivClass
@@ -90,16 +87,13 @@ data EquivInst
 -- variable was instantiated along. The substitution stores the goal's raw type
 -- for later matching, while the kind coercion records how to cast that type to
 -- the rule variable's declared kind when the rule is applied.
-data MatchState = MatchState
-  { matchSubst ∷ Subst
-  , matchCasts ∷ [(TyVar, Coercion)]
-  }
+type MatchState = (Subst, [(TyVar, Coercion)])
 
 data Rule = Rule
   { ruleDef ∷ Var
   , ruleState ∷ MatchState
   , ruleVars ∷ [Var]
-  , ruleCts ∷ Types
+  , ruleCts ∷ [Type]
   , ruleGoal ∷ RuleGoal
   , ruleLoc ∷ CtLoc
   , ruleElt ∷ Maybe GlobalRdrElt
@@ -109,7 +103,7 @@ instance Outputable Rule where
   ppr Rule{..} =
     hsep
       [ ppr ruleDef
-      , ppr [(var, t) | var ← ruleVars, Just t ← [lookupTyVar (matchSubst ruleState) var]]
+      , ppr [(var, t) | var ← ruleVars, Just t ← [lookupTyVar (fst ruleState) var]]
       , "∷"
       , "∀"
       , ppr ruleVars
@@ -179,7 +173,7 @@ plugin =
     , pluginRecompile = purePlugin
     }
 
-solve ∷ (Dict Definitions, IORef Types, IORef ([Message], [Message])) → EvBindsVar → [Ct] → [Ct] → TcPluginM TcPluginSolveResult
+solve ∷ (Dict Definitions, IORef [Type], MsgRef) → EvBindsVar → [Ct] → [Ct] → TcPluginM TcPluginSolveResult
 solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   let ?cache = cacheRef
       ?messages = msgsRef
@@ -230,11 +224,11 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
             maybe (Right ct) Left
               <$> runMaybeT do
                 name ← MaybeT (lookupName (ctSpan ct) md nm)
-                rule ← MaybeT (makeRule Nothing (ctLoc ct) kind name)
+                rule ← MaybeT (makeRule Nothing kind name (ctLoc ct))
                 casts ← checkArgs (ctSpan ct) emptySubst (ctPred ct) (ruleVars rule) args
-                pure rule{ruleState = MatchState (mkTvSubstPrs (zip (ruleVars rule) args)) casts}
+                pure rule{ruleState = (mkTvSubstPrs (zip (ruleVars rule) args), casts)}
           t@(UseTy _) →
-            Right ct <$ addErrorMessageAt (ctSpan ct) (hang "Malformatted Use constraint:" 4 (ppr t))
+            Right ct <$ addErrorMessageAt (ctSpan ct) (malformedUse (ppr t))
           _ → pure (Right ct)
     defaults ← do
       topEnv ← getTopEnv
@@ -247,15 +241,12 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
             | elt ← globalRdrEnvElts (tcg_rdr_env gblEnv)
             , not (isLocalGRE elt)
             , let name = gre_name elt
-            , kind ← nub (sort (findAnns deserializeWithData annEnv (NamedTarget name)))
+            , kind ← nubSort (findAnns deserializeWithData annEnv (NamedTarget name))
             ]
       trace @"Annotations" (ppr annotd)
 
       mapMaybeM
-        ( \(elt, name, kind) → do
-            loc ← unsafeTcPluginTcM (getCtLocM (OccurrenceOf name) Nothing)
-            makeRule (Just elt) loc kind name
-        )
+        (\(elt, name, kind) → unsafeTcPluginTcM (getCtLocM (OccurrenceOf name) Nothing) >>= makeRule (Just elt) kind name)
         annotd
     -- Specified rules take precedence over default rules. Ignore constraints
     -- only suppress default rules; explicitly requested rules still apply.
@@ -303,7 +294,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                           -- and the instantiation's reduction in front of the match's coercion to
                           -- get from written to wanted. Each reduction is reflexive when nothing
                           -- reduces, and 'mkTransCo' then drops it, leaving the old cast.
-                          pure (pluginOk [(EvExpr (mkCast openEv (mkSubCo (mkTransCo (mkTransCo (substCo σ' goalCo) instCo) (mkSymCo coe)))), ct)] (map mkNonCanonical evs))
+                          pure (pluginOk [(EvExpr (mkCast openEv (mkSubCo (mkTransCo (mkTransCo (substCo σ' goalCo) instCo) (mkSymCo coe)))), ct)] (mkNonCanonical <$> evs))
                       | ct ← wanteds
                       , (coe, matchState) ← runStateT (match template' (equivClass (ctPred ct))) ruleState
                       ]
@@ -353,30 +344,27 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                               -- fabricated coercion.
                               coVar ← freshCo coTy
                               rewrittenExpr ← caseDictExpr ruleExpr \dict →
-                                Case
+                                mkSingleAltCase
                                   (selExpr `mkApps` [Var dict])
                                   coVar
-                                  target
-                                  [ Alt
-                                      DEFAULT
-                                      []
-                                      ( mkCast
-                                          (ctEvExpr (ctEvidence ct))
-                                          ( mkSubCo
-                                              ( rewriteType
-                                                  (eqType lhs')
-                                                  (mkCoVarCo coVar)
-                                                  mkNomReflCo
-                                                  (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes kindCoOf))
-                                                  mkAppCo
-                                                  source
-                                              )
+                                  DEFAULT
+                                  []
+                                  ( mkCast
+                                      (ctEvExpr (ctEvidence ct))
+                                      ( mkSubCo
+                                          ( rewriteType
+                                              (eqType lhs')
+                                              (mkCoVarCo coVar)
+                                              mkNomReflCo
+                                              (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes kindCoOf))
+                                              mkAppCo
+                                              source
                                           )
                                       )
-                                  ]
+                                  )
                               ev ← newGiven evBinds (ctLoc ct) target rewrittenExpr
                               cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
-                              pure (pluginOk [] (map mkNonCanonical [ev, cachedGiven]))
+                              pure (pluginOk [] (mkNonCanonical <$> [ev, cachedGiven]))
                             else do
                               openEv ← caseDictExpr ruleExpr Var
                               baseResult ← emitGivens evBinds ruleLoc [openEv, cachedEv] otherWanteds
@@ -398,18 +386,15 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                                     -- lives in the @Case@ body, where @coVar@ is in scope.
                                     pure
                                       ( EvExpr
-                                          ( Case
+                                          ( mkSingleAltCase
                                               (selExpr `mkApps` [openEv])
                                               coVar
-                                              (ctPred coCt)
-                                              [ Alt
-                                                  DEFAULT
-                                                  []
-                                                  ( mkCast
-                                                      (Var coVar)
-                                                      (mkUnivCo (PluginProv "constraint-rules") Representational coTy (ctPred coCt))
-                                                  )
-                                              ]
+                                              DEFAULT
+                                              []
+                                              ( mkCast
+                                                  (Var coVar)
+                                                  (mkUnivCo (PluginProv "constraint-rules") Representational coTy (ctPred coCt))
+                                              )
                                           )
                                       , coCt
                                       )
@@ -422,7 +407,13 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                             source = ctPred ct
                             lhs' = substTyAddInScope σ' lhs
                             rhs' = substTyAddInScope σ' rhs
-                            (selExpr, coTy) = ruleWitness goal lhs' rhs'
+                            -- The superclass selector that extracts the nominal equality witness from a
+                            -- rule’s dictionary, instantiated at the rule’s equality types, alongside the
+                            -- type of that witness. Supports both @(~)@ and @(~~)@ rule goals.
+                            selExpr
+                              | HEqTy _ ← goal = Var (classSCSelId heqClass 0) `mkTyApps` [typeKind lhs', typeKind rhs', lhs', rhs']
+                              | otherwise = Var (classSCSelId eqClass 0) `mkTyApps` [typeKind lhs', lhs', rhs']
+                            coTy = snd (tcSplitPhiTy (exprType selExpr))
                             target =
                               rewriteType
                                 (eqType lhs')
@@ -439,11 +430,11 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                           ( hang
                               (hsep ["Rule", quotes (ppr ruleDef), "could not discharge its premises:"])
                               4
-                              (vcat (map ppr (if null ps then premises else ps)))
+                              (vcat (ppr <$> (if null ps then premises else ps)))
                           )
                       | not noWanteds
                       , (ct, child, lhsState) ← lhsMatches
-                      , let premises = map (substTyAddInScope (castedSubst lhsState)) ruleCts
+                      , let premises = substTyAddInScope (castedSubst lhsState) <$> ruleCts
                             ps =
                               [ p
                               | p ← premises
@@ -457,15 +448,6 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
                     freshCo ty = (`mkCoVar` ty) <$> unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
 
-                    -- The superclass selector that extracts the nominal equality witness from a
-                    -- rule’s dictionary, instantiated at the rule’s equality types, alongside the
-                    -- type of that witness. Supports both @(~)@ and @(~~)@ rule goals.
-                    ruleWitness t l r = (selExpr, snd (tcSplitPhiTy (exprType selExpr)))
-                     where
-                      selExpr
-                        | HEqTy _ ← t = Var (classSCSelId heqClass 0) `mkTyApps` [typeKind l, typeKind r, l, r]
-                        | otherwise = Var (classSCSelId eqClass 0) `mkTyApps` [typeKind l, l, r]
-
                     -- Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
                     -- mirroring the target rewrite above: the result witnesses
                     -- @ty ~# replaceType lhs rhs ty@.
@@ -473,7 +455,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                      where
                       go ty
                         | isTarget ty = hit
-                        | Just (tc, tys) ← splitTyConApp_maybe ty = con tc (map go tys)
+                        | Just (tc, tys) ← splitTyConApp_maybe ty = con tc (go <$> tys)
                         | Just (f, x) ← splitAppTy_maybe ty = app (go f) (go x)
                         | otherwise = miss ty
 
@@ -534,20 +516,15 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                    in
                     (failures, successes)
         if null oks
-          then do
-            sequence_ skipped
-            trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule))
-            loopRules remainingRules
-          else do
-            unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList ruleElt))
-            combineResults <$> sequenceA oks
+          then sequence_ skipped >> (trace @"Rules" (hang (text "Rule not applicable:") 4 (ppr rule)) >> loopRules remainingRules)
+          else unsafeTcPluginTcM (addUsedGREs NoDeprecationWarnings (maybeToList ruleElt)) >> (combineResults <$> sequenceA oks)
        where
         applying label with =
           hang (text ("Applying " ++ label)) 4 (ppr rule)
             $$ text "with" <+> ppr with
   loopRules rules
  where
-  makeRule ruleElt ruleLoc kind name = runMaybeT do
+  makeRule ruleElt kind name ruleLoc = runMaybeT do
     ruleDef ←
       MaybeT
         ( unsafeTcPluginTcM (tcLookupLcl_maybe name) >>= \case
@@ -557,7 +534,15 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                 Succeeded (AnId x) → pure (Just x)
                 _ → Nothing <$ trace @"Lookup" ("Could not lookup variable" <+> ppr name)
         )
-    spn ← lift (ruleSpan ruleElt ruleLoc name)
+    -- Uses the definition site for imported default rules, falling back to the
+    -- current source location when that span is unavailable (for example, for
+    -- rules from external packages). Explicit rule requests use the request site.
+    spn ←
+      lift case ruleElt of
+        Just _ →
+          let spn' = nameSrcSpan name
+           in if isGoodSrcSpan spn' then pure spn' else unsafeTcPluginTcM getSrcSpanM
+        Nothing → pure (RealSrcSpan (ctLocSpan ruleLoc) Strict.Nothing)
     (ruleVars, ruleCts, goalTy) ←
       case tcSplitForAllTyVars (varType ruleDef) of
         (vars, tcSplitPhiTy → (cts, DictTy [t])) → pure (vars, cts, t)
@@ -565,7 +550,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
           reportRuleError
             ruleElt
             spn
-            (hang "Malformatted Use constraint:" 4 (hsep [ppr name, "∷", ppr (varType ruleDef)]))
+            (malformedUse (hsep [ppr name, "∷", ppr (varType ruleDef)]))
     -- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
     -- that a goal written with a reducible type family can match an already
     -- reduced wanted, and keeps the nominal reduction coercion to cast the rule's
@@ -590,17 +575,16 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
           filter
             (`notElem` tyCoVarsOfTypesList ((case ruleGoal of SimplGoal lhs _ → lhs : ruleCts; _ → ruleCts) ++ map varType ruleVars))
             ruleVars
-    unless
-      (kind == Intro || null missing)
-      ( reportRuleError
+    if kind == Intro || null missing
+      then pure Rule{ruleState = (emptySubst, []), ..}
+      else
+        reportRuleError
           ruleElt
           spn
           (hang (hsep ["Rule", quotes (ppr name), "has type variables that cannot be inferred by matching the rule:"]) 4 (ppr missing))
-      )
-    pure Rule{ruleState = MatchState emptySubst [], ..}
    where
     -- \| Malformed default rules must not break modules that merely import them.
-    reportRuleError ruleElt' spn' doc = do
+    reportRuleError ruleElt' spn' doc =
       lift
         ( maybe
             (addErrorMessageAt spn' doc)
@@ -612,22 +596,12 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
             )
             ruleElt'
         )
-      empty
-
-    -- Uses the definition site for imported default rules, falling back to the
-    -- current source location when that span is unavailable (for example, for
-    -- rules from external packages). Explicit rule requests use the request site.
-    ruleSpan (Just _) _ name' =
-      if isGoodSrcSpan spn'
-        then pure spn'
-        else unsafeTcPluginTcM getSrcSpanM
-     where
-      spn' = nameSrcSpan name'
-    ruleSpan Nothing loc _ = pure (RealSrcSpan (ctLocSpan loc) Strict.Nothing)
+        >> empty
   ruleUsage Rule{ruleGoal = g} = case g of
     IntroGoal _ _ → Intro
     DerivGoal _ → Deriv
     SimplGoal _ _ → Simpl
+  malformedUse = hang "Malformatted Use constraint:" 4
   checkArgs _ _ _ _ [] = pure []
   checkArgs spn _ t [] _ =
     lift (addErrorMessageAt spn (hang "Too many arguments for use constraint:" 4 (ppr t)))
@@ -639,7 +613,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
         lift
           ( addErrorMessageAt
               spn
-              ( hang "Malformatted Use constraint:" 4 (ppr t)
+              ( malformedUse (ppr t)
                   $$ hang "Expected an argument of type" 4 (ppr (varType var))
                   $$ hang "but" 4 (ppr arg)
                   $$ hang "has type" 4 (ppr (typeKind arg))
@@ -671,7 +645,8 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   -- \| Canonicalizes a type with 'normaliseType', provided a bounded structural
   -- traversal first establishes that reducing its type family applications
   -- terminates within the budget.
-  boundedNormalise env t = (\(Reduction co t') → (t', co)) <$> (normaliseType env Nominal t <$ go (1000 ∷ Int) t)
+  boundedNormalise env t =
+    (\(Reduction co t') → (t', co)) (normaliseType env Nominal t) <$ go (1000 ∷ Int) t
    where
     -- Checks that all type family applications reachable from a type reduce
     -- within the given number of steps, returning the remaining budget.
@@ -739,31 +714,38 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                   . Var
             )
 
-    ev ← newWanted loc (mkInvisFunTys (map exprType givens0) output)
+    ev ← newWanted loc (mkInvisFunTys (exprType <$> givens0) output)
     vars ← forM outputs \t → (`localId` t) <$> unsafeTcPluginTcM (newName (mkVarOcc "x"))
-    let evs = zipWith (\ct x → unmap (ctPred ct) (sel (mkApps (ctEvExpr ev) givens0) vars x)) wanteds0 vars
+    let evs =
+          zipWith
+            ( \ct x →
+                let e = sel (mkApps (ctEvExpr ev) givens0) vars x
+                 in case ctPred ct of
+                      EqPrimTy tys → Var (classSCSelId heqClass 0) `mkTyApps` tys `mkApps` [e]
+                      _ → e
+            )
+            wanteds0
+            vars
     trace @"EmitGivens"
       ( hang (text "Adding") 4 (ppr ev)
           $$ hang (text "Replacing") 4 (ppr [hsep [ppr e, "∷", ppr (exprType e)] | e ← evs])
       )
 
-    pure (pluginOk (zip (map EvExpr evs) wanteds0) [mkNonCanonical ev])
+    pure (pluginOk (zip (EvExpr <$> evs) wanteds0) [mkNonCanonical ev])
    where
     remap (EqPrimTy tys) = HEqTy tys
     remap t = t
-    unmap (EqPrimTy tys) e = Var (classSCSelId heqClass 0) `mkTyApps` tys `mkApps` [e]
-    unmap _ e = e
-    outputs = map (remap . ctPred) wanteds0
+    outputs = remap . ctPred <$> wanteds0
 
   pluginOk = TcPluginSolveResult []
 
-  firstRep (EquivClass ((t₀, coe₀) :| _) _) = second (mkTransCo coe₀) (go t₀)
+  firstRep (EquivClass ((t₀, coe₀) NE.:| _) _) = second (mkTransCo coe₀) (go t₀)
    where
     go (EApp t u) =
       case firstRep t of
         (t', coet) → bimap (mkAppTy t') (mkAppCo coet) (firstRep u)
     go (ETyCon c ts) =
-      bimap (mkTyConApp c) (mkTyConAppCo Nominal c) (List.unzip (map firstRep ts))
+      bimap (mkTyConApp c) (mkTyConAppCo Nominal c) (unzip (firstRep <$> ts))
     go (EAtomic t) = (t, mkNomReflCo t)
 
   containsCo = matchEquiv containsCo
@@ -795,14 +777,14 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
      where
       ty'
         | Just (t, u) ← splitAppTy_maybe ty = EApp (sing t) (sing u)
-        | Just (c, ts) ← splitTyConApp_maybe ty = ETyCon c (map sing ts)
+        | Just (c, ts) ← splitTyConApp_maybe ty = ETyCon c (sing <$> ts)
         | otherwise = EAtomic ty
 
     close co lhs@(EquivClass lhs' _) rhs@(EquivClass rhs' _) = merge
      where
-      merge c@(EquivClass (t :| ts) k) =
+      merge c@(EquivClass (t NE.:| ts) k) =
         EquivClass
-          (first mergeInst <$> (t :| (ts ++ lhs'' ++ rhs'')))
+          (first mergeInst <$> (t NE.:| (ts ++ lhs'' ++ rhs'')))
           (merge k)
        where
         clhs = c `containsCo` (fst . firstRep) lhs
@@ -810,45 +792,44 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
         lhs''
           | Just co' ← crhs
           , Nothing ← clhs =
-              map (fmap (mkTransCo (mkTransCo co' (mkSymCo co)))) (toList lhs')
+              fmap (mkTransCo (mkTransCo co' (mkSymCo co))) <$> NE.toList lhs'
           | otherwise = []
         rhs''
           | Just co' ← clhs
           , Nothing ← crhs =
-              map (fmap (mkTransCo (mkTransCo co' co))) (toList rhs')
+              fmap (mkTransCo (mkTransCo co' co)) <$> NE.toList rhs'
           | otherwise = []
 
       mergeInst (EApp t u) = EApp (merge t) (merge u)
-      mergeInst (ETyCon c ts) = ETyCon c (map merge ts)
+      mergeInst (ETyCon c ts) = ETyCon c (merge <$> ts)
       mergeInst (EAtomic t) = EAtomic t
 
   -- \| The substitution with every matched type cast to its rule variable's
   -- declared kind.
-  castedSubst (MatchState subst casts) = foldl' castVar subst casts
+  castedSubst (subst, casts) = foldl' castVar subst casts
    where
     castVar σ (x, co)
       | isReflCo co = σ
       | Just t ← lookupTyVar σ x = extendTvSubstAndInScope σ x (mkCastTy t co)
       | otherwise = σ
 
-  match ∷ Type → EquivClass → StateT MatchState [] Coercion
   match template goal@(EquivClass _ goalKind) | Just x ← getTyVar_maybe template = do
     st ← get
-    case lookupTyVar (matchSubst st) x of
+    case lookupTyVar (fst st) x of
       Just t → do
         coe ← lift (maybeToList (goal `containsCo` t))
-        pure case lookup x (matchCasts st) of
+        pure case lookup x (snd st) of
           Just kindCo → if isReflCo kindCo then coe else mkTransCo coe (mkGReflRightCo Nominal t kindCo)
           Nothing → coe
       Nothing →
         let (t, coe) = firstRep goal
-            σ' = extendTvSubstAndInScope (matchSubst st) x t
+            σ' = extendTvSubstAndInScope (fst st) x t
          in do
-              put st{matchSubst = σ'}
+              put (σ', snd st)
               kindCo ← match (substTyAddInScope σ' (varType x)) goalKind
               state \st' →
                 ( if isReflCo kindCo then coe else mkTransCo coe (mkGReflRightCo Nominal t kindCo)
-                , st'{matchCasts = (x, kindCo) : matchCasts st'}
+                , second ((x, kindCo) :) st'
                 )
   match template ec = matchEquiv (flip match) ec template
 
@@ -864,5 +845,5 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
   addWarningMessageAt spn doc =
     tcPluginIO (modifyIORef' ?messages (second ((spn, doc) :)))
 
-  trace ∷ ∀ key. ((?messages ∷ IORef ([Message], [Message])), (?traceKeys ∷ [(FastString, SrcSpan)]), KnownSymbol key, TraceKey key) ⇒ SDoc → TcPluginM ()
-  trace doc = forM_ (lookup (fsLit (symbolVal (Proxy @key))) ?traceKeys) (`addWarningMessageAt` doc)
+  trace ∷ ∀ key. ((?messages ∷ MsgRef), (?traceKeys ∷ [(FastString, SrcSpan)]), KnownSymbol key, TraceKey key) ⇒ SDoc → TcPluginM ()
+  trace doc = forM_ (lookup (fsLit (symbolVal @key Proxy)) ?traceKeys) (`addWarningMessageAt` doc)

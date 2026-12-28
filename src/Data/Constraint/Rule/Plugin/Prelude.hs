@@ -17,7 +17,6 @@ import GHC.Data.Pair as GHC
 import GHC.Iface.Load as GHC
 import GHC.Plugins as GHC hiding (
   Failed,
-  Messages,
   Rule,
   RuleName,
   Succeeded,
@@ -49,7 +48,7 @@ import GHC.Tc.Utils.Monad as GHC hiding (
   newUnique,
  )
 import GHC.Tc.Utils.TcType as GHC
-import GHC.Types.Error as GHC hiding (Messages)
+import GHC.Types.Error as GHC
 
 pluginDiagnostic ∷ DiagnosticReason → SDoc → TcRnMessage
 pluginDiagnostic reason =
