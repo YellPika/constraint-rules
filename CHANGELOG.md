@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* Fix kind-argument repair during simplification rewrites: recompute kind arguments from their dependent arguments when the parameter has a function kind, when several kind parameters depend on the same argument, or when the kind arguments on both sides are equal. Previously these rewrites could leave ill-kinded types or coercions, or fail to rewrite a kind-polymorphic class constraint at a function kind.
+* Fix simplification rules with concrete (rather than type-family) patterns failing to rewrite wanted class constraints, and fix derivation rules with equality conclusions that likewise relied on GHC to rewrite concrete types through an equality given. Both now rewrite the wanted predicate directly and cast the evidence back along the rule witness.
 * Add `ref` for referring to rules in `NoIntro`, `NoDeriv`, and `NoSimpl` constraints.
 * Make `NoIntro` and related constraints suppress only default rules, not explicitly requested rules.
 * Emit tracing output as warnings instead of errors.
