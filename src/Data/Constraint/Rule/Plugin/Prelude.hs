@@ -3,8 +3,6 @@
 
 module Data.Constraint.Rule.Plugin.Prelude (
   module GHC,
-  pluginDiagnostic,
-  pluginWarnAt,
 ) where
 
 import GHC.Builtin.Types.Prim as GHC
@@ -49,15 +47,3 @@ import GHC.Tc.Utils.Monad as GHC hiding (
  )
 import GHC.Tc.Utils.TcType as GHC
 import GHC.Types.Error as GHC
-
-pluginDiagnostic ∷ DiagnosticReason → SDoc → TcRnMessage
-pluginDiagnostic reason =
-  TcRnUnknownMessage . UnknownDiagnostic (const NoDiagnosticOpts) . mkPlainDiagnostic reason []
-
--- | Reports a plugin warning at a specific source span.
-pluginWarnAt ∷ SrcSpan → SDoc → TcPluginM ()
-pluginWarnAt spn doc =
-  unsafeTcPluginTcM do
-    ctx ← GHC.getNamePprCtx
-    GHC.addMessages
-      (singleMessage (MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)))
