@@ -7,6 +7,7 @@
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UnicodeSyntax #-}
+{-# OPTIONS_GHC -Wno-missing-signatures #-}
 
 module Data.Constraint.Rule.TH (Rule (..), Spec (spec), ref) where
 
@@ -62,12 +63,9 @@ ref ∷ Name → Q Type
 ref (Name (OccName name) (NameG VarName _ (ModName md))) = [t|'RuleName $(litT (strTyLit md)) $(litT (strTyLit name))|]
 ref _ = error "ref: Expected top-level function name"
 
-ruleExp ∷ Name → Q Exp
 ruleExp name = [e|Proxy @($(ref name))|]
 
-specType ∷ Name → [Q Type] → Q Type
 specType name args =
   [t|'RuleSpec $(rule name) $(foldl (\xs x → [t|'RuleArg $x ': $xs|]) [t|'[]|] args)|]
 
-specExp ∷ Name → [Q Type] → Q Exp
 specExp name args = [e|Proxy @($(specType name args))|]
