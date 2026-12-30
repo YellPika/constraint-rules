@@ -53,11 +53,11 @@ close
   [d|
     class Use (ruleUsage ∷ RuleUsage) (ruleSpec ∷ RuleSpec)
 
-    instance Use (ruleUsage ∷ RuleUsage) (ruleSpec ∷ RuleSpec)
+    instance Use ruleUsage ruleSpec
 
     class Ignore (ruleUsage ∷ RuleUsage) (ruleName ∷ RuleName)
 
-    instance Ignore (ruleUsage ∷ RuleUsage) (ruleName ∷ RuleName)
+    instance Ignore ruleUsage ruleName
     |]
 
 type Intro = Use 'Intro

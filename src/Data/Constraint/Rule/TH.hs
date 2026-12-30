@@ -41,7 +41,7 @@ close
     -- what determines it.
     class Spec a where
       spec ∷ Name → a
-      spec name = specHelper name []
+      spec = (`specHelper` [])
 
       specHelper ∷ Name → [Q Type] → a
 
@@ -52,7 +52,7 @@ close
       specHelper = specExp
 
     instance (Spec a, m ~ Q) ⇒ Spec (m Type → a) where
-      specHelper name args arg = specHelper name (coerce arg : args)
+      specHelper name args = specHelper name . (: args) . coerce
     |]
 
 -- | Refers to the name of a rule, for use with NoIntro, NoDeriv, and NoSimpl.

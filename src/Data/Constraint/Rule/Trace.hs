@@ -18,7 +18,7 @@ import Data.Class.Closed.TH
 import Data.Kind
 import GHC.TypeLits
 
-type family TraceKey (key ∷ Symbol) ∷ Constraint where
+type family TraceKey key ∷ Constraint where
   TraceKey "Constraints" = ()
   TraceKey "Equalities" = ()
   TraceKey "Cached" = ()

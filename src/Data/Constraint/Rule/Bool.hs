@@ -10,13 +10,14 @@
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UnicodeSyntax #-}
+{-# OPTIONS_GHC -Wno-missing-signatures #-}
 
 module Data.Constraint.Rule.Bool (
-  IsBool (IsTrue, IsFalse),
+  IsBool (..),
   boolCases,
-  KnownBool (isBool),
-  IsOrdering (IsLT, IsEQ, IsGT),
-  KnownOrdering (isOrdering),
+  KnownBool (..),
+  IsOrdering (..),
+  KnownOrdering (..),
   ordCond,
   ifConstraint,
   ifBool,
@@ -43,7 +44,7 @@ deriving instance Ord (IsBool b)
 deriving instance Show (IsBool b)
 
 instance TestEquality IsBool where
-  testEquality x y = if x == unsafeCoerce y then Just (unsafeCoerce Refl) else Nothing
+  testEquality = unsafeEq
 
 instance HasDict (KnownBool a) (IsBool a) where
   evidence IsTrue = Dict
@@ -72,7 +73,9 @@ deriving instance Ord (IsOrdering o)
 deriving instance Show (IsOrdering o)
 
 instance TestEquality IsOrdering where
-  testEquality x y = if x == unsafeCoerce y then Just (unsafeCoerce Refl) else Nothing
+  testEquality = unsafeEq
+
+unsafeEq x y = if x == unsafeCoerce y then Just (unsafeCoerce Refl) else Nothing
 
 instance HasDict (KnownOrdering o) (IsOrdering o) where
   evidence IsLT = Dict
