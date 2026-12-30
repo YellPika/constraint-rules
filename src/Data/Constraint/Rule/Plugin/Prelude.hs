@@ -3,8 +3,6 @@
 
 module Data.Constraint.Rule.Plugin.Prelude (
   module GHC,
-  pluginDiagnostic,
-  pluginWarnAt,
 ) where
 
 import GHC.Builtin.Types.Prim as GHC
@@ -14,6 +12,7 @@ import GHC.Core.Predicate as GHC
 import GHC.Core.Reduction as GHC
 import GHC.Data.Maybe as GHC
 import GHC.Data.Pair as GHC
+import GHC.Definitions.TH as GHC
 import GHC.Iface.Load as GHC
 import GHC.Plugins as GHC hiding (
   Failed,
@@ -21,10 +20,8 @@ import GHC.Plugins as GHC hiding (
   RuleName,
   Succeeded,
   TcPlugin,
-  empty,
   getNamePprCtx,
   getSrcSpanM,
-  msg,
  )
 import GHC.Rename.Env as GHC
 import GHC.Tc.Errors.Types as GHC
@@ -32,15 +29,6 @@ import GHC.Tc.Instance.Family as GHC
 import GHC.Tc.Plugin as GHC
 import GHC.Tc.Types.Constraint as GHC
 import GHC.Tc.Types.Evidence as GHC
-import GHC.Tc.Types.Origin as GHC (CtOrigin (..))
-import GHC.Tc.Utils.Env as GHC hiding (
-  tcLookup,
-  tcLookupClass,
-  tcLookupDataCon,
-  tcLookupGlobal,
-  tcLookupId,
-  tcLookupTyCon,
- )
 import GHC.Tc.Utils.Monad as GHC hiding (
   DefaultingPlugin,
   getEnvs,
@@ -49,15 +37,3 @@ import GHC.Tc.Utils.Monad as GHC hiding (
  )
 import GHC.Tc.Utils.TcType as GHC
 import GHC.Types.Error as GHC
-
-pluginDiagnostic ∷ DiagnosticReason → SDoc → TcRnMessage
-pluginDiagnostic reason =
-  TcRnUnknownMessage . UnknownDiagnostic (const NoDiagnosticOpts) . mkPlainDiagnostic reason []
-
--- | Reports a plugin warning at a specific source span.
-pluginWarnAt ∷ SrcSpan → SDoc → TcPluginM ()
-pluginWarnAt spn doc =
-  unsafeTcPluginTcM do
-    ctx ← GHC.getNamePprCtx
-    GHC.addMessages
-      (singleMessage (MsgEnvelope spn ctx (pluginDiagnostic WarningWithoutFlag doc) SevWarning (ResolvedDiagnosticReason WarningWithoutFlag)))
