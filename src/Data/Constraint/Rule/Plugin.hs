@@ -306,7 +306,12 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                         cachedExpr ← cachedTerm (dictGoal ruleExpr)
                         openEv ← caseDictExpr ruleExpr Var
                         cachedEv ← caseDictExpr cachedExpr Var
-                        emitGivens evBinds ruleLoc [openEv, cachedEv] wanteds
+                        let instantiatedGoal = dictGoal ruleExpr
+                            rewriteGivens = case instantiatedGoal of
+                              EqTy [_, lhs', rhs'] → rewriteClassWanted instantiatedGoal lhs' rhs' openEv
+                              HEqTy [_, _, lhs', rhs'] → rewriteClassWanted instantiatedGoal lhs' rhs' openEv
+                              _ → defaultRewrite
+                        emitGivensWith rewriteGivens evBinds ruleLoc [openEv, cachedEv] wanteds
                     | not (null wanteds)
                     , (evs, matchState) ← runStateT (matchAny ruleCts (givenGoals givens'')) ruleState
                     , args ← maybeToList (traverse (lookupTyVar (castedSubst matchState)) ruleVars)
@@ -356,7 +361,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                                               (eqType lhs')
                                               (mkCoVarCo coVar)
                                               mkNomReflCo
-                                              (\tc coes → mkTyConAppCo Nominal tc (fixKinds (tyConTyVars tc) coes kindCoOf))
+                                              (\tc coes → mkTyConAppCo Nominal tc (fixKindsCo (tyConTyVars tc) coes))
                                               mkAppCo
                                               source
                                           )
@@ -367,7 +372,8 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                               pure (pluginOk [] (mkNonCanonical <$> [ev, cachedGiven]))
                             else do
                               openEv ← caseDictExpr ruleExpr Var
-                              baseResult ← emitGivens evBinds ruleLoc [openEv, cachedEv] otherWanteds
+                              let rewriteGivens = rewriteClassWanted goal lhs' rhs' openEv
+                              baseResult ← emitGivensWith rewriteGivens evBinds ruleLoc [openEv, cachedEv] otherWanteds
                               if null coWanteds
                                 then pure baseResult
                                 else do
@@ -382,7 +388,7 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                                     -- (e.g. @Foo Int ~# (Ugly Int |> Sym co@) that the rule's own
                                     -- @lhs'@/@rhs'@ do not, so the witness's type is not literally
                                     -- the wanted's. Bridge the two with a plugin-provenance
-                                    -- coercion, as 'kindCoOf' does for kind arguments. The cast
+                                    -- coercion, as 'fixKindsCo' does for kind arguments. The cast
                                     -- lives in the @Case@ body, where @coVar@ is in scope.
                                     pure
                                       ( EvExpr
@@ -410,16 +416,13 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                             -- The superclass selector that extracts the nominal equality witness from a
                             -- rule’s dictionary, instantiated at the rule’s equality types, alongside the
                             -- type of that witness. Supports both @(~)@ and @(~~)@ rule goals.
-                            selExpr
-                              | HEqTy _ ← goal = Var (classSCSelId heqClass 0) `mkTyApps` [typeKind lhs', typeKind rhs', lhs', rhs']
-                              | otherwise = Var (classSCSelId eqClass 0) `mkTyApps` [typeKind lhs', lhs', rhs']
-                            coTy = snd (tcSplitPhiTy (exprType selExpr))
+                            (selExpr, coTy) = ruleWitness goal lhs' rhs'
                             target =
                               rewriteType
                                 (eqType lhs')
                                 rhs'
                                 id
-                                (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys (kindDom . typeKind)))
+                                (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys))
                                 mkAppTy
                                 source
                       , not (any (eqType goal) ?cached)
@@ -446,46 +449,6 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
 
                     (coWanteds, otherWanteds) = partition (any (isCoVarType . varType) . tyCoVarsOfTypeList . ctPred) wanteds
 
-                    freshCo ty = (`mkCoVar` ty) <$> unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
-
-                    -- Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
-                    -- mirroring the target rewrite above: the result witnesses
-                    -- @ty ~# replaceType lhs rhs ty@.
-                    rewriteType isTarget hit miss con app = go
-                     where
-                      go ty
-                        | isTarget ty = hit
-                        | Just (tc, tys) ← splitTyConApp_maybe ty = con tc (go <$> tys)
-                        | Just (f, x) ← splitAppTy_maybe ty = app (go f) (go x)
-                        | otherwise = miss ty
-
-                    -- Fix kind arguments within a tycon’s binders while leaving any extra
-                    -- arguments (from an over-applied type family, say) untouched. A kind argument
-                    -- must follow the kind of the arguments it describes, so @kindOf@ recomputes
-                    -- it from the argument that depends on it; arguments with no dependent keep
-                    -- the value they were computed with. Only arguments present in @xs@ count as
-                    -- dependents: a partially applied constructor omits its trailing arguments, and
-                    -- a kind argument whose dependent is absent cannot have changed.
-                    --
-                    -- @kindOf@ yields the kind argument value itself: @kindDom . typeKind@ on
-                    -- the type side, since @typeKind@ gives the whole kind (@k -> Type@) whose
-                    -- domain is the kind argument, and @kindCoOf@ on the coercion side, since
-                    -- @mkKindCo@ already yields the kind coercion itself.
-                    fixKinds tvs xs kindOf =
-                      zipWith
-                        ( \tvi x →
-                            maybe
-                              x
-                              (kindOf . snd)
-                              ( find
-                                  (\(tvj, _) → tvj /= tvi && eqType (kindDom (varType tvj)) (mkTyVarTy tvi))
-                                  (zip tvs xs)
-                              )
-                        )
-                        tvs
-                        xs
-                        ++ drop (length tvs) xs
-
                     children t =
                       t
                         : concatMap
@@ -495,24 +458,6 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
                             (splitTyConApp_maybe → Just (_, ts)) → ts
                             (splitCastTy_maybe → Just (t₁, _)) → [t₁]
                             _ → []
-
-                    -- \| The domain of a function kind, or the kind itself if it is not a function
-                    -- kind. Used to recompute a kind argument whose dependent binder ranges over a
-                    -- function kind (e.g. @f ∷ k → Type@ fixes the kind argument to @k@).
-                    kindDom ty = maybe ty (\(_, _, dom, _) → dom) (splitFunTy_maybe ty)
-
-                    -- \| Fabricate the coercion for a tycon's kind-argument slot. @dependent@ is the
-                    -- coercion standing in for the dependent argument; its ends' kinds are function
-                    -- kinds whose domains are the kind arguments on each side (@f ∷ k → Type@ pins
-                    -- @k@). Those domains are generally unequal, and no proof relates them, so the
-                    -- slot is filled with a plugin-provenance 'UnivCo' rather than a real equality.
-                    kindCoOf dependent =
-                      if eqType lhsKindArg rhsKindArg
-                        then mkKindCo dependent
-                        else mkUnivCo (PluginProv "constraint-rules") Nominal lhsKindArg rhsKindArg
-                     where
-                      lhsKindArg = kindDom (typeKind (coercionLKind dependent))
-                      rhsKindArg = kindDom (typeKind (coercionRKind dependent))
                    in
                     (failures, successes)
         if null oks
@@ -695,9 +640,24 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     (dictTc, [goal]) = splitTyConApp (exprType dictExpr)
     [dictDataCon] = tyConDataCons dictTc
 
-  emitGivens evBinds0 loc givens0 [] =
+  defaultRewrite ct =
+    pure
+      ( remap (ctPred ct)
+      , \e → case ctPred ct of
+          EqPrimTy tys → Var (classSCSelId heqClass 0) `mkTyApps` tys `mkApps` [e]
+          _ → e
+      )
+   where
+    remap (EqPrimTy tys) = HEqTy tys
+    remap t = t
+
+  emitGivensWith _ evBinds0 loc givens0 [] =
     pluginOk [] . map mkNonCanonical <$> traverse (newGiven evBinds0 loc <$> exprType <*> id) givens0
-  emitGivens _ loc givens0 wanteds0 = do
+  emitGivensWith rewrite _ loc givens0 wanteds0 = do
+    rewritten ← forM wanteds0 \ct → do
+      (output, wrap) ← rewrite ct
+      pure (ct, output, wrap)
+    let outputs = [output | (_, output, _) ← rewritten]
     (output, sel) ←
       case outputs of
         [t] → pure (t, const . const)
@@ -718,13 +678,10 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
     vars ← forM outputs \t → (`localId` t) <$> unsafeTcPluginTcM (newName (mkVarOcc "x"))
     let evs =
           zipWith
-            ( \ct x →
-                let e = sel (mkApps (ctEvExpr ev) givens0) vars x
-                 in case ctPred ct of
-                      EqPrimTy tys → Var (classSCSelId heqClass 0) `mkTyApps` tys `mkApps` [e]
-                      _ → e
+            ( \(_, _, wrap) x →
+                wrap (sel (mkApps (ctEvExpr ev) givens0) vars x)
             )
-            wanteds0
+            rewritten
             vars
     trace @"EmitGivens"
       ( hang (text "Adding") 4 (ppr ev)
@@ -732,10 +689,127 @@ solve (Dict, cacheRef, msgsRef) evBinds givens wanteds = do
       )
 
     pure (pluginOk (zip (EvExpr <$> evs) wanteds0) [mkNonCanonical ev])
+
+  freshCo ty = (`mkCoVar` ty) <$> unsafeTcPluginTcM (newName (mkVarOcc "ruleCo"))
+
+  -- Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
+  -- mirroring the target rewrite below: the result witnesses
+  -- @ty ~# replaceType lhs rhs ty@.
+  rewriteType isTarget hit miss con app = go
    where
-    remap (EqPrimTy tys) = HEqTy tys
-    remap t = t
-    outputs = remap . ctPred <$> wanteds0
+    go ty
+      | isTarget ty = hit
+      | Just (tc, tys) ← splitTyConApp_maybe ty = con tc (go <$> tys)
+      | Just (f, x) ← splitAppTy_maybe ty = app (go f) (go x)
+      | otherwise = miss ty
+
+  -- Fix kind arguments within a tycon’s binders while leaving any extra
+  -- arguments (from an over-applied type family, say) untouched. A kind argument
+  -- must follow the kind of the arguments it describes, so it is recomputed from
+  -- the argument that depends on it; arguments with no dependent keep the value
+  -- they were computed with. Only arguments present in @xs@ count as dependents:
+  -- a partially applied constructor omits its trailing arguments, and a kind
+  -- argument whose dependent is absent cannot have changed.
+  fixKinds tvs xs =
+    zipWith
+      ( \tvi x →
+          fromMaybe x $
+            asum
+              [ extractKind tvi (varType tvj) (typeKind arg)
+              | (tvj, arg) ← zip tvs xs
+              , tvj /= tvi
+              ]
+      )
+      tvs
+      xs
+      ++ drop (length tvs) xs
+
+  -- The coercion counterpart of 'fixKinds': extract the kind coercion
+  -- corresponding to a kind argument from a dependent argument’s coercion.
+  fixKindsCo tvs coes =
+    zipWith
+      ( \tvi co →
+          fromMaybe co $
+            asum
+              [ do
+                  lhsKind ← extractKind tvi (varType tvj) (typeKind (coercionLKind dependent))
+                  rhsKind ← extractKind tvi (varType tvj) (typeKind (coercionRKind dependent))
+                  pure
+                    ( if eqType lhsKind rhsKind
+                        then mkNomReflCo lhsKind
+                        else mkUnivCo (PluginProv "constraint-rules") Nominal lhsKind rhsKind
+                    )
+              | (tvj, dependent) ← zip tvs coes
+              , tvj /= tvi
+              ]
+      )
+      tvs
+      coes
+      ++ drop (length tvs) coes
+
+  -- Extract from @new@ the subkind corresponding to @tv@ in @old@.
+  extractKind tv old new
+    | Just tv' ← getTyVar_maybe old
+    , tv' == tv =
+        Just new
+    | Just (_, _, oldDom, oldRes) ← splitFunTy_maybe old
+    , Just (_, _, newDom, newRes) ← splitFunTy_maybe new =
+        extractKind tv oldDom newDom <|> extractKind tv oldRes newRes
+    | Just (oldF, oldX) ← splitAppTy_maybe old
+    , Just (newF, newX) ← splitAppTy_maybe new =
+        extractKind tv oldF newF <|> extractKind tv oldX newX
+    | Just (oldTc, oldTs) ← splitTyConApp_maybe old
+    , Just (newTc, newTs) ← splitTyConApp_maybe new
+    , oldTc == newTc
+    , length oldTs == length newTs =
+        asum (zipWith (extractKind tv) oldTs newTs)
+    | otherwise = Nothing
+
+  ruleWitness goal l r = (selExpr, snd (tcSplitPhiTy (exprType selExpr)))
+   where
+    selExpr
+      | HEqTy _ ← goal = Var (classSCSelId heqClass 0) `mkTyApps` [typeKind l, typeKind r, l, r]
+      | otherwise = Var (classSCSelId eqClass 0) `mkTyApps` [typeKind l, l, r]
+
+  rewriteClassWanted goal l r openEv wanted = do
+    let sourcePred = ctPred wanted
+        (selExpr, coTy) = ruleWitness goal l r
+        targetPred =
+          rewriteType
+            (eqType l)
+            r
+            id
+            (\tc tys → mkTyConApp tc (fixKinds (tyConTyVars tc) tys))
+            mkAppTy
+            sourcePred
+    if isJust (getClassPredTys_maybe sourcePred) && not (eqType sourcePred targetPred)
+      then do
+        coVar ← freshCo coTy
+        pure
+          ( targetPred
+          , \e →
+              mkSingleAltCase
+                (selExpr `mkApps` [openEv])
+                coVar
+                DEFAULT
+                []
+                ( mkCast
+                    e
+                    ( mkSubCo
+                        ( mkSymCo
+                            ( rewriteType
+                                (eqType l)
+                                (mkCoVarCo coVar)
+                                mkNomReflCo
+                                (\tc coes → mkTyConAppCo Nominal tc (fixKindsCo (tyConTyVars tc) coes))
+                                mkAppCo
+                                sourcePred
+                            )
+                        )
+                    )
+                )
+          )
+      else defaultRewrite wanted
 
   pluginOk = TcPluginSolveResult []
 
