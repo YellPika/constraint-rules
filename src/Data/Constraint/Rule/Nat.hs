@@ -6,7 +6,9 @@
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UnicodeSyntax #-}
+{-# LANGUAGE NoMonomorphismRestriction #-}
 {-# LANGUAGE NoStarIsType #-}
+{-# OPTIONS_GHC -Wno-missing-signatures #-}
 
 module Data.Constraint.Rule.Nat (
   plusNat,
@@ -71,17 +73,19 @@ gcdNat = evidence (Nat.gcdNat @m @n)
 ifNat ∷ ∀ b m n. KnownBool b ⇒ Dict (KnownNat (If b m n) ~ If b (KnownNat m) (KnownNat n))
 ifNat = boolCases @b Dict Dict
 
+unsafeEvidence = unsafeCoerce . evidence
+
 -- | @KnownOrdering@ for @CmpNat@.
 {-# ANN cmpNat Intro #-}
 cmpNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownOrdering (CmpNat m n))
 cmpNat = case compare (natVal @m Proxy) (natVal @n Proxy) of
-  LT → unsafeCoerce (evidence IsLT)
-  EQ → unsafeCoerce (evidence IsEQ)
-  GT → unsafeCoerce (evidence IsGT)
+  LT → unsafeEvidence IsLT
+  EQ → unsafeEvidence IsEQ
+  GT → unsafeEvidence IsGT
 
 {-# ANN equalNat Intro #-}
 equalNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownBool (m == n))
 equalNat =
   if natVal @m Proxy == natVal @n Proxy
-    then unsafeCoerce (evidence IsTrue)
-    else unsafeCoerce (evidence IsFalse)
+    then unsafeEvidence IsTrue
+    else unsafeEvidence IsFalse
