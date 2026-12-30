@@ -3,6 +3,7 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE UnicodeSyntax #-}
+{-# OPTIONS_GHC -Wno-missing-export-lists #-}
 
 -- | __Internal module. Do not import it.__
 --
@@ -16,9 +17,8 @@
 -- The module has to be exposed only because the plugin resolves these names by
 -- module name when it starts up; that is a limitation of the lookup, not an
 -- invitation to use them.
-module Data.Constraint.Rule.Plugin.Runtime
-  {-# WARNING "Data.Constraint.Rule.Plugin.Runtime is internal to the plugin: do not import it." #-}
-  (Cached, cached) where
+module Data.Constraint.Rule.Plugin.Runtime {-# WARNING "Data.Constraint.Rule.Plugin.Runtime is internal to the plugin: do not import it." #-}
+where
 
 import Data.Constraint
 import GHC.TypeNats

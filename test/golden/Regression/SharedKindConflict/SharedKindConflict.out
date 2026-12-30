@@ -1,0 +1,42 @@
+=== diagnostics ===
+test/golden/Regression/SharedKindConflict/SharedKindConflict.hs:52:38: warning: [GHC-39999] [-Wdeferred-type-errors]
+    • Could not deduce ‘Box Pair1 PairBool’
+        arising from the head of a quantified constraint
+        arising from a type expected by the context:
+                       Data.Constraint.Rule.Simpl a0 => r0
+      from the context: Data.Constraint.Rule.Simpl
+                          (Data.Constraint.Rule.RuleSpec
+                             (Data.Constraint.Rule.RuleName "SharedKindConflict" "flipPairs")
+                             '[])
+        bound by a type expected by the context:
+                   Data.Constraint.Rule.Simpl
+                     (Data.Constraint.Rule.RuleSpec
+                        (Data.Constraint.Rule.RuleName "SharedKindConflict" "flipPairs")
+                        '[]) =>
+                   ()
+        at test/golden/Regression/SharedKindConflict/SharedKindConflict.hs:52:38-87
+      or from: (Pair1 ~~ Pair2,
+                Data.Constraint.Rule.Plugin.Runtime.Cached 0)
+        bound by a quantified context
+        at test/golden/Regression/SharedKindConflict/SharedKindConflict.hs:52:38-87
+      Possible fix:
+        If the constraint looks soluble from a superclass of the instance context,
+        read 'Undecidable instances and loopy superclasses' in the user manual
+    • In the second argument of ‘withSimpl’, namely
+        ‘(boxVal (Proxy @Pair1) (Proxy @PairBool) `seq` ())’
+      In the expression:
+        withSimpl
+          (Proxy
+             @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "SharedKindConflict" "flipPairs") '[]))
+          (boxVal (Proxy @Pair1) (Proxy @PairBool) `seq` ())
+      In an equation for ‘probe’:
+          probe
+            = withSimpl
+                (Proxy
+                   @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "SharedKindConflict" "flipPairs") '[]))
+                (boxVal (Proxy @Pair1) (Proxy @PairBool) `seq` ())
+   |
+52 | probe = withSimpl $(spec 'flipPairs) (boxVal (Proxy @Pair1) (Proxy @PairBool) `seq` ())
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+=== ghc exit === 0
