@@ -1,4 +1,5 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE ConstraintKinds #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -7,7 +8,23 @@
 {-# LANGUAGE UnicodeSyntax #-}
 {-# OPTIONS_GHC -Wno-missing-export-lists #-}
 
-module Data.Constraint.Rule.Symbol where
+module Data.Constraint.Rule.Symbol (
+  appendSymbol,
+  takeSymbol,
+  dropSymbol,
+  takeAppendDrop,
+  lengthSymbol,
+  takeLength,
+  take0,
+  takeEmpty,
+  dropLength,
+  drop0,
+  dropEmpty,
+  lengthTake,
+  lengthDrop,
+  dropDrop,
+  takeTake,
+) where
 
 import Data.Constraint
 import Data.Constraint.Nat
@@ -43,18 +60,20 @@ lengthSymbol = evidence Symbol.lengthSymbol
 -- solver produces for @Length a <= n@: @Assert (OrdCond (CmpNat …) …) …@.
 -- Rule premises are matched as written, so using the @(<=)@ synonym here would
 -- never match the canonicalized given.
+type EnoughLength a n =
+  Assert
+    (OrdCond (Symbol.Length a `CmpNat` n) 'True 'True 'False)
+    ( TypeError
+        ( 'Text "Cannot satisfy: "
+            ':<>: 'ShowType (Symbol.Length a)
+            ':<>: 'Text " <= "
+            ':<>: 'ShowType n
+        )
+    )
+
 {-# ANN takeLength Simpl #-}
 takeLength
-  ∷ Assert
-      (OrdCond (Symbol.Length a `CmpNat` n) 'True 'True 'False)
-      ( TypeError
-          ( 'Text "Cannot satisfy: "
-              ':<>: 'ShowType (Symbol.Length a)
-              ':<>: 'Text " <= "
-              ':<>: 'ShowType n
-          )
-      )
-  ⇒ Dict (n `Symbol.Take` a ~ a)
+  ∷ EnoughLength a n ⇒ Dict (n `Symbol.Take` a ~ a)
 takeLength = evidence Symbol.takeLength
 
 {-# ANN take0 Simpl #-}
@@ -67,16 +86,7 @@ takeEmpty = Symbol.takeEmpty
 
 {-# ANN dropLength Simpl #-}
 dropLength
-  ∷ Assert
-      (OrdCond (Symbol.Length a `CmpNat` n) 'True 'True 'False)
-      ( TypeError
-          ( 'Text "Cannot satisfy: "
-              ':<>: 'ShowType (Symbol.Length a)
-              ':<>: 'Text " <= "
-              ':<>: 'ShowType n
-          )
-      )
-  ⇒ Dict (n `Symbol.Drop` a ~ "")
+  ∷ EnoughLength a n ⇒ Dict (n `Symbol.Drop` a ~ "")
 dropLength = evidence Symbol.dropLength
 
 {-# ANN drop0 Simpl #-}

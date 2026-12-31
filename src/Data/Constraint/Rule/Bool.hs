@@ -12,7 +12,20 @@
 {-# LANGUAGE UnicodeSyntax #-}
 {-# OPTIONS_GHC -Wno-missing-export-lists -Wno-missing-signatures #-}
 
-module Data.Constraint.Rule.Bool where
+module Data.Constraint.Rule.Bool (
+  IsBool (..),
+  boolCases,
+  KnownBool (..),
+  IsOrdering (..),
+  KnownOrdering (..),
+  ordCond,
+  ifConstraint,
+  ifBool,
+  andBool,
+  orBool,
+  notBool,
+  equalBool,
+) where
 
 import Data.Constraint
 import Data.Constraint.Rule
@@ -31,7 +44,7 @@ deriving instance Ord (IsBool b)
 deriving instance Show (IsBool b)
 
 instance TestEquality IsBool where
-  testEquality x y = if x == unsafeCoerce y then Just (unsafeCoerce Refl) else Nothing
+  testEquality = unsafeEq
 
 instance KnownBool a `HasDict` IsBool a where
   evidence IsTrue = Dict
@@ -60,7 +73,9 @@ deriving instance Ord (IsOrdering o)
 deriving instance Show (IsOrdering o)
 
 instance TestEquality IsOrdering where
-  testEquality x y = if x == unsafeCoerce y then Just (unsafeCoerce Refl) else Nothing
+  testEquality = unsafeEq
+
+unsafeEq x y = if x == unsafeCoerce y then Just (unsafeCoerce Refl) else Nothing
 
 instance KnownOrdering o `HasDict` IsOrdering o where
   evidence IsLT = Dict
