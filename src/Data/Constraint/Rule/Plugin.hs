@@ -670,7 +670,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
         | Just (tc, tys) ← splitTyConApp_maybe ty =
             prefix go tc tys
               `orElse` con ty tc (go <$> tys) (goWith False <$> tys)
-        | Just (f, x) ← splitAppTy_maybe ty = go f `app` go x
+        | Just (f, x) ← splitAppTy_maybe ty = fromMaybe (miss ty) (go f `app` go x)
         | otherwise = miss ty
     prefix rec tc tys =
       listToMaybe
@@ -717,7 +717,11 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
   rewritePred target hit =
     rewriteType
       id
-      mkAppTy
+      ( \f x → do
+          (_, _, dom, _) ← splitFunTy_maybe (typeKind f)
+          guard (typeKind x `eqType` dom)
+          pure (mkAppTy f x)
+      )
       ( \orig tc tys safeTys →
           (orig `maybe` mkTyConApp tc)
             (fixPred tc tys `mplus` fixPred tc safeTys)
@@ -748,7 +752,13 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
   rewriteCo target hit =
     rewriteType
       mkNomReflCo
-      mkAppCo
+      ( \fCo xCo → do
+          (_, _, domL, _) ← splitFunTy_maybe (lKind fCo)
+          (_, _, domR, _) ← splitFunTy_maybe (rKind fCo)
+          guard (lKind xCo `eqType` domL)
+          guard (rKind xCo `eqType` domR)
+          pure (mkAppCo fCo xCo)
+      )
       ( \orig tc coes safeCoes →
           maybe
             (mkNomReflCo orig)
