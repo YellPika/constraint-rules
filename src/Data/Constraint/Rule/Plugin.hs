@@ -345,9 +345,9 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                 ]
               , [ do
                     "Simpl" `applying` σ'
-                    cachedExpr ← cachedTerm goal
+                    cachedExpr ← cachedTerm added
                     cachedEv ← cachedExpr `caseDictExpr` Var
-                    if isClassPred source && null wanteds && not (source `eqType` target)
+                    if direct
                       then do
                         -- Unpack the rule’s evidence and cast the original given’s evidence
                         -- by its equality witness, lifted through the structure of the
@@ -400,7 +400,12 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                       -- type of that witness. Supports both @(~)@ and @(~~)@ rule goals.
                       (selExpr, coTy) = ruleWitness goal lhs' rhs'
                       target = rewritePred lhs' rhs' source
-                , not (eqType goal `any` cachedTys)
+                      -- The direct given rewrite adds the rewritten constraint,
+                      -- whereas every other path adds the rule's equality goal.
+                      -- Record whichever constraint is actually added.
+                      direct = isClassPred source && null wanteds && not (source `eqType` target)
+                      added = if direct then target else goal
+                , not (eqType added `any` cachedTys)
                 ]
               )
         if null oks
@@ -670,12 +675,20 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
   -- @ty ~# replaceType lhs rhs ty@.
   rewriteType miss app con cast applyTail target hit = go
    where
-    go ty
+    -- Aggressive rewrites may change the kind of a casted subterm. If that
+    -- makes the enclosing constructor ill-kinded (some dependents still have
+    -- the old kind), retry with the conservative rewrite, which leaves such
+    -- casts alone, so unrelated arguments can still be rewritten.
+    go = goWith True
+    goSafe = goWith False
+    goWith aggressive ty
       | target `eqType` ty = hit
-      | Just (inner, kco) ← splitCastTy_maybe ty = cast ty inner kco (go inner)
+      | Just (inner, kco) ← splitCastTy_maybe ty =
+          cast aggressive ty inner kco (goWith aggressive inner)
       | Just (tc, tys) ← splitTyConApp_maybe ty =
-          prefix go tc tys `orElse` con ty tc (go <$> tys)
-      | Just (f, x) ← splitAppTy_maybe ty = go f `app` go x
+          prefix (goWith aggressive) tc tys
+            `orElse` con ty tc (goWith aggressive <$> tys) (goSafe <$> tys)
+      | Just (f, x) ← splitAppTy_maybe ty = goWith aggressive f `app` goWith aggressive x
       | otherwise = miss ty
     prefix rec tc tys =
       listToMaybe
@@ -699,20 +712,48 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
         and (zipWith eqTypeUpToCasts ts ts')
     | otherwise = l `eqType` r
 
+  -- Replace every occurrence of one kind by another in a rewritten kind.
+  replaceKind old new = go
+   where
+    go ty
+      | old `eqType` ty = new
+      | Just (inner, kco) ← splitCastTy_maybe ty = go inner `mkCastTy` kco
+      | Just (tc, tys) ← splitTyConApp_maybe ty = mkTyConApp tc (go <$> tys)
+      | Just (f, x) ← splitAppTy_maybe ty = mkAppTy (go f) (go x)
+      | otherwise = ty
+
+  -- The kind cast to use after a kind-changing inner rewrite: the outer kind
+  -- follows the inner kind through the same replacement.
+  castKind orig inner inner' =
+    let oldKind = typeKind inner
+        newKind = typeKind inner'
+        newOuter = replaceKind oldKind newKind (typeKind orig)
+     in if oldKind `eqType` newKind
+          then Nothing
+          else Just ((PluginProv "constraint-rules" `mkUnivCo` Nominal) newKind newOuter)
+
   rewritePred target hit =
     rewriteType
       id
       mkAppTy
-      ( \orig tc tys →
-          (orig `maybe` mkTyConApp tc) (fixWith eqType id (tyConTyVars tc) tys (((. typeKind) .) . extractKind))
+      ( \orig tc tys safeTys →
+          (orig `maybe` mkTyConApp tc)
+            ( fixWith eqType id (tyConTyVars tc) tys (((. typeKind) .) . extractKind)
+                `mplus` fixWith eqType id (tyConTyVars tc) safeTys (((. typeKind) .) . extractKind)
+            )
       )
-      ( \orig inner kco inner' →
+      ( \aggressive orig inner kco inner' →
           if inner' `eqType` inner
             then orig
             else
               if typeKind inner' `eqType` typeKind inner
                 then inner' `mkCastTy` kco
-                else orig
+                else
+                  if aggressive
+                    then case castKind orig inner inner' of
+                      Just kco' → inner' `mkCastTy` kco'
+                      Nothing → orig
+                    else orig
       )
       applyTail
       target
@@ -728,28 +769,13 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
     rewriteType
       mkNomReflCo
       mkAppCo
-      ( \orig tc coes →
+      ( \orig tc coes safeCoes →
           maybe
             (mkNomReflCo orig)
             (Nominal `mkTyConAppCo` tc)
-            ( fixWith
-                ( \c d →
-                    coercionLKind c `eqType` coercionLKind d
-                      && coercionRKind c `eqType` coercionRKind d
-                )
-                coercionRKind
-                (tyConTyVars tc)
-                coes
-                \tvi old dependent → do
-                  lhsKind ← extractKind tvi old (typeKind (coercionLKind dependent))
-                  rhsKind ← extractKind tvi old (typeKind (coercionRKind dependent))
-                  pure
-                    if lhsKind `eqType` rhsKind
-                      then mkNomReflCo lhsKind
-                      else (PluginProv "constraint-rules" `mkUnivCo` Nominal) lhsKind rhsKind
-            )
+            (fixCoes tc coes `mplus` fixCoes tc safeCoes)
       )
-      ( \orig inner kco innerCo@(coercionRKind → inner') →
+      ( \aggressive orig inner kco innerCo@(coercionRKind → inner') →
           if inner' `eqType` inner
             then mkNomReflCo orig
             else
@@ -758,12 +784,36 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                   mkSymCo (mkGReflRightCo Nominal inner kco)
                     `mkTransCo` innerCo
                     `mkTransCo` mkGReflRightCo Nominal inner' kco
-                else mkNomReflCo orig
+                else
+                  if aggressive
+                    then case castKind orig inner inner' of
+                      Just kco' →
+                        mkSymCo (mkGReflRightCo Nominal inner kco)
+                          `mkTransCo` innerCo
+                          `mkTransCo` mkGReflRightCo Nominal inner' kco'
+                      Nothing → mkNomReflCo orig
+                    else mkNomReflCo orig
       )
       applyTail
       target
       hit
    where
+    fixCoes tc coes =
+      fixWith
+        ( \c d →
+            coercionLKind c `eqType` coercionLKind d
+              && coercionRKind c `eqType` coercionRKind d
+        )
+        coercionRKind
+        (tyConTyVars tc)
+        coes
+        \tvi old dependent → do
+          lhsKind ← extractKind tvi old (typeKind (coercionLKind dependent))
+          rhsKind ← extractKind tvi old (typeKind (coercionRKind dependent))
+          pure
+            if lhsKind `eqType` rhsKind
+              then mkNomReflCo lhsKind
+              else (PluginProv "constraint-rules" `mkUnivCo` Nominal) lhsKind rhsKind
     applyTail go = foldM \co x → do
       let xCo = go x
       (_, _, domL, _) ← splitFunTy_maybe (typeKind (coercionLKind co))
@@ -825,16 +875,30 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
       | HEqTy _ ← goal = scSel heqClass `mkTyApps` [typeKind l, typeKind r, l, r]
       | otherwise = scSel eqClass `mkTyApps` [typeKind l, l, r]
 
-  rewriteClassWanted goal l r openEv wanted =
-    if isClassPred sourcePred && not (sourcePred `eqType` target)
-      then do
+  rewriteClassWanted goal l r openEv wanted
+    | sourcePred `eqType` target = defaultRewrite wanted
+    | isClassPred sourcePred = do
         coVar ← freshCo coTy
         pure
           ( target
           , mkSingleAltCase (selExpr `mkApps` [openEv]) coVar DEFAULT []
               . (`mkCast` mkSubCo (mkSymCo ((l `rewriteCo` mkCoVarCo coVar) sourcePred)))
           )
-      else defaultRewrite wanted
+    | EqPrimTy targetTys ← target = do
+        coVar ← freshCo coTy
+        pure
+          ( HEqTy targetTys
+          , \e →
+              mkSingleAltCase
+                (selExpr `mkApps` [openEv])
+                coVar
+                DEFAULT
+                []
+                ( (scSel heqClass `mkTyApps` targetTys `mkApps` [e])
+                    `mkCast` mkSubCo (mkSymCo ((l `rewriteCo` mkCoVarCo coVar) sourcePred))
+                )
+          )
+    | otherwise = defaultRewrite wanted
    where
     sourcePred = ctPred wanted
     target = rewritePred l r sourcePred
