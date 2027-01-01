@@ -15,7 +15,7 @@ Three types of rules are supported:
   myIntroRule = ...
   ```
 
-  Whenever `C` appears as a wanted contraint, it is replaced by the set of constraints `C₁, ..., Cₙ`.
+  Whenever `C` appears as a wanted constraint, it is replaced by the set of constraints `C₁, ..., Cₙ`.
 
 * _Derivation_ rules add additional constraints to the set of given constraints. They are declared as
 
