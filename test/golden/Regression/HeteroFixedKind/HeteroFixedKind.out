@@ -1,0 +1,39 @@
+=== diagnostics ===
+test/golden/Regression/HeteroFixedKind/HeteroFixedKind.hs:40:30: error: [GHC-39999]
+    • Could not deduce ‘C (Box True)’
+        arising from the head of a quantified constraint
+        arising from a type expected by the context:
+                       Data.Constraint.Rule.Simpl a0 => r0
+      from the context: Data.Constraint.Rule.Simpl
+                          (Data.Constraint.Rule.RuleSpec
+                             (Data.Constraint.Rule.RuleName "HeteroFixedKind" "r") '[])
+        bound by a type expected by the context:
+                   Data.Constraint.Rule.Simpl
+                     (Data.Constraint.Rule.RuleSpec
+                        (Data.Constraint.Rule.RuleName "HeteroFixedKind" "r") '[]) =>
+                   Dict (C (Box True))
+        at test/golden/Regression/HeteroFixedKind/HeteroFixedKind.hs:40:30-33
+      or from: (True ~~ TagA,
+                Data.Constraint.Rule.Plugin.Runtime.Cached 0)
+        bound by a quantified context
+        at test/golden/Regression/HeteroFixedKind/HeteroFixedKind.hs:40:30-33
+      Possible fix:
+        If the constraint looks soluble from a superclass of the instance context,
+        read 'Undecidable instances and loopy superclasses' in the user manual
+    • In the second argument of ‘withSimpl’, namely ‘Dict’
+      In the expression:
+        withSimpl
+          (GHC.Internal.Data.Proxy.Proxy
+             @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "HeteroFixedKind" "r") '[]))
+          Dict
+      In an equation for ‘probe’:
+          probe
+            = withSimpl
+                (GHC.Internal.Data.Proxy.Proxy
+                   @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "HeteroFixedKind" "r") '[]))
+                Dict
+   |
+40 | probe = withSimpl $(spec 'r) Dict
+   |                              ^^^^
+
+=== ghc exit === 1

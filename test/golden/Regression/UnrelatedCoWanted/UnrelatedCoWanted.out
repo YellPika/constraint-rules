@@ -1,0 +1,17 @@
+=== diagnostics ===
+test/golden/Regression/UnrelatedCoWanted/UnrelatedCoWanted.hs:44:48: error: [GHC-18872]
+    • Couldn't match type: Bar Int
+                     with: Baz Int
+        arising from a use of ‘Dict’
+    • In the expression: Dict
+      In the second argument of ‘withSimpl’, namely ‘(Dict, Dict)’
+      In the expression:
+        withSimpl
+          (GHC.Internal.Data.Proxy.Proxy
+             @('Data.Constraint.Rule.RuleSpec ('Data.Constraint.Rule.RuleName "UnrelatedCoWanted" "kindChanging") '[]))
+          (Dict, Dict)
+   |
+44 | probe = withSimpl $(spec 'kindChanging) (Dict, Dict)
+   |                                                ^^^^
+
+=== ghc exit === 1

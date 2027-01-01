@@ -52,19 +52,19 @@ timesNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m * n))
 timesNat = evidence (Nat.timesNat @m @n)
 
 {-# ANN divNat Intro #-}
-divNat ∷ ∀ m n. (1 <= n, KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Div m n))
+divNat ∷ ∀ m n. (1 <= n, KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m `Div` n))
 divNat = evidence (Nat.divNat @m @n)
 
 {-# ANN modNat Intro #-}
-modNat ∷ ∀ m n. (1 <= n, KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Mod m n))
+modNat ∷ ∀ m n. (1 <= n, KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m `Mod` n))
 modNat = evidence (Nat.modNat @m @n)
 
 {-# ANN lcmNat Intro #-}
-lcmNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Nat.Lcm m n))
+lcmNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m `Nat.Lcm` n))
 lcmNat = evidence (Nat.lcmNat @m @n)
 
 {-# ANN gcdNat Intro #-}
-gcdNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (Nat.Gcd m n))
+gcdNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownNat (m `Nat.Gcd` n))
 gcdNat = evidence (Nat.gcdNat @m @n)
 
 -- | @KnownNat@ for @If b m n@. Demands @KnownBool b@, because with no
@@ -77,8 +77,8 @@ unsafeEvidence = unsafeCoerce . evidence
 
 -- | @KnownOrdering@ for @CmpNat@.
 {-# ANN cmpNat Intro #-}
-cmpNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownOrdering (CmpNat m n))
-cmpNat = case compare (natVal @m Proxy) (natVal @n Proxy) of
+cmpNat ∷ ∀ m n. (KnownNat m, KnownNat n) ⇒ Dict (KnownOrdering (m `CmpNat` n))
+cmpNat = case natVal @m Proxy `compare` natVal @n Proxy of
   LT → unsafeEvidence IsLT
   EQ → unsafeEvidence IsEQ
   GT → unsafeEvidence IsGT

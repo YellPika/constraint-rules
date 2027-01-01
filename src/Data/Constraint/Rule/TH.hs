@@ -60,7 +60,7 @@ close
 -- For example, @ignoreIntro $(ref 'plusNat) Dict@ suppresses the default
 -- @Intro@ rule named @plusNat@.
 ref ∷ Name → Q Type
-ref (Name (OccName name) (NameG VarName _ (ModName md))) = [t|'RuleName $(litT (strTyLit md)) $(litT (strTyLit name))|]
+ref (OccName name `Name` NameG VarName _ (ModName md)) = [t|'RuleName $(litT (strTyLit md)) $(litT (strTyLit name))|]
 ref _ = error "ref: Expected top-level function name"
 
 ruleExp name = [e|Proxy @($(ref name))|]

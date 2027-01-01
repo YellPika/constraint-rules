@@ -5,9 +5,9 @@
 {-# LANGUAGE ExistentialQuantification #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE FlexibleInstances #-}
-{-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
+{-# LANGUAGE PolyKinds #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE UnicodeSyntax #-}
@@ -60,6 +60,8 @@ close
     instance Ignore ruleUsage ruleName
     |]
 
+type Wrapper c a r = Proxy a → (c a ⇒ r) → r
+
 type Intro = Use 'Intro
 type Deriv = Use 'Deriv
 type Simpl = Use 'Simpl
@@ -67,20 +69,20 @@ type NoIntro = Ignore 'Intro
 type NoDeriv = Ignore 'Deriv
 type NoSimpl = Ignore 'Simpl
 
-withIntro ∷ Proxy a → (Intro a ⇒ r) → r
+withIntro ∷ Wrapper Intro a r
 withIntro _ = id
 
-withDeriv ∷ Proxy a → (Deriv a ⇒ r) → r
+withDeriv ∷ Wrapper Deriv a r
 withDeriv _ = id
 
-withSimpl ∷ Proxy a → (Simpl a ⇒ r) → r
+withSimpl ∷ Wrapper Simpl a r
 withSimpl _ = id
 
-ignoreIntro ∷ Proxy a → (NoIntro a ⇒ r) → r
+ignoreIntro ∷ Wrapper NoIntro a r
 ignoreIntro _ = id
 
-ignoreDeriv ∷ Proxy a → (NoDeriv a ⇒ r) → r
+ignoreDeriv ∷ Wrapper NoDeriv a r
 ignoreDeriv _ = id
 
-ignoreSimpl ∷ Proxy a → (NoSimpl a ⇒ r) → r
+ignoreSimpl ∷ Wrapper NoSimpl a r
 ignoreSimpl _ = id
