@@ -364,8 +364,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                         -- actually reaches the rewritten predicate; otherwise the
                         -- rewriter fell back to reflexivity and the given is left
                         -- unchanged.
-                        if coercionLKind co `eqType` source
-                          && coercionRKind co `eqType` target
+                        if coercionRKind co `eqType` target
                           then do
                             cachedEv ← cachedDict added
                             rewrittenExpr ←
@@ -912,17 +911,11 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                         -- @AppCo@. Decompose its rightmost argument through the
                         -- constructor's injectivity to match @oldK@'s rightmost
                         -- argument.
-                        let newL = coercionLKind co
-                            newR = coercionRKind co
-                        (newTcL, newTsL) ← splitTyConApp_maybe newL
-                        (newTcR, newTsR) ← splitTyConApp_maybe newR
-                        guard
-                          ( newTcL == newTcR
-                              && isInjectiveTyCon newTcL Nominal
-                              && not (null newTsL)
-                              && newTsL `equalLength` newTsR
-                          )
-                        go oldX (mkSelCo (SelTyCon (length newTsL - 1) Nominal) co)
+                        (newTcL, newTsL@(_ : _)) ← splitTyConApp_maybe (coercionLKind co)
+                        (newTcR, newTsR) ← splitTyConApp_maybe (coercionRKind co)
+                        if newTcL == newTcR && isInjectiveTyCon newTcL Nominal && newTsL `equalLength` newTsR
+                          then go oldX (mkSelCo (SelTyCon (pred (length newTsL)) Nominal) co)
+                          else Nothing
                     )
       | otherwise = Nothing
 
@@ -949,8 +942,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
       -- Keep the rewritten predicate and its coercion in agreement: if the
       -- coercion rewriter could not reach @target@, leave the original wanted
       -- unchanged instead of emitting a cast that stops short.
-      if coercionLKind co `eqType` sourcePred
-        && coercionRKind co `eqType` target
+      if coercionRKind co `eqType` target
         then
           pure
             ( ty
