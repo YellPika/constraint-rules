@@ -28,12 +28,12 @@ import Data.Constraint.Rule.Plugin.Runtime
 import Data.Constraint.Rule.Trace
 
 import Control.Applicative (liftA3)
-import Control.Arrow ((***))
+import Control.Arrow ((&&&), (***))
 import Control.Monad
 import Control.Monad.Trans.Class
 import Control.Monad.Trans.State
 import Data.Bifunctor
-import Data.Constraint hiding ((***))
+import Data.Constraint hiding ((&&&), (***))
 import Data.Either
 import Data.Function (on)
 import Data.Functor ((<&>))
@@ -251,7 +251,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                        ++ [rule | rule ← defaults, (ruleUsage rule, varName (ruleDef rule)) `notElem` ignored]
                    )
       , remaining
-      , liftA2 (,) (equivClass . ctPred) ctEvidence <$> remaining
+      , (equivClass . ctPred &&& ctEvidence) <$> remaining
       )
   "Rules" `trace` ppr (pprRule <$> rules)
 
@@ -449,14 +449,25 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
               then pure (nameSrcSpan name)
               else unsafeTcPluginTcM getSrcSpanM
           else pure (ctLocSpan ruleLoc `RealSrcSpan` Strict.Nothing)
+    let reportRuleError' doc =
+          lift
+            ( maybe
+                (atFirst spn doc)
+                ( const do
+                    (gblEnv, _) ← getEnvs
+                    addMessageAt
+                      second
+                      spn
+                      (doc $$ text "Ignoring this default rule while compiling" <+> ppr (tcg_mod gblEnv))
+                )
+                ruleElt
+            )
+            >> mzero
     (ruleVars, ruleCts, goalTy) ←
       case tcSplitForAllTyVarBinders (varType ruleDef) of
         (binders, tcSplitPhiTy → (cts, DictTy [t])) → pure (binderVars binders, cts, t)
         _ →
-          reportRuleError
-            ruleElt
-            spn
-            ("Malformatted Use constraint:" `hang4` hsep [ppr name, "∷", ppr (varType ruleDef)])
+          reportRuleError' ("Malformatted Use constraint:" `hang4` hsep [ppr name, "∷", ppr (varType ruleDef)])
     -- Canonicalizes an @Intro@ goal the way canonicalisation reduces a wanted, so
     -- that a goal written with a reducible type family can match an already
     -- reduced wanted, and keeps the nominal reduction coercion to cast the rule's
@@ -474,9 +485,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
       Deriv → pure (DerivGoal goalTy)
       Simpl →
         maybe
-          ( reportRuleError
-              ruleElt
-              spn
+          ( reportRuleError'
               (hsep ["Rule", quotes (ppr name), "has invalid", ppr kind, "goal:"] `hang4` ppr goalTy)
           )
           (pure . uncurry SimplGoal)
@@ -486,42 +495,24 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
     if kind == Intro || null missing
       then pure Rule{ruleUsage = kind, ruleState = (emptySubst, []), ..}
       else
-        reportRuleError
-          ruleElt
-          spn
+        reportRuleError'
           (hsep ["Rule", quotes (ppr name), "has type variables that cannot be inferred by matching the rule:"] `hang4` ppr missing)
-   where
-    -- \| Malformed default rules must not break modules that merely import them.
-    reportRuleError ruleElt' spn' doc =
-      lift
-        ( maybe
-            (atFirst spn' doc)
-            ( const do
-                (gblEnv, _) ← getEnvs
-                addMessageAt
-                  second
-                  spn'
-                  (doc $$ text "Ignoring this default rule while compiling" <+> ppr (tcg_mod gblEnv))
-            )
-            ruleElt'
-        )
-        >> mzero
   hang4 = (`hang` 4)
   checkArgs spn t = go (emptySubst, [])
    where
     bad doc = lift (atFirst spn doc) *> mzero
     go st _ [] = pure st
     go _ [] _ = bad ("Too many arguments for use constraint:" `hang4` ppr t)
-    go st@(σ, casts) (var : vars') (arg : args') =
+    go st (var : vars') (arg : args') =
       case argEquiv `containsCo` effectiveKind of
-        Just coe → step σ casts coe
+        Just coe → step st coe
         Nothing
-          | (σ', casts', coe) : _ ←
-              [ (σ', casts', coe)
-              | (_, (σ', casts')) ← effectiveKind `match` argEquiv `runStateT` st
-              , Just coe ← [argEquiv `containsCo` (castedSubst (σ', casts') `substTyAddInScope` varType var)]
+          | (s, coe) : _ ←
+              [ (s, coe)
+              | (_, s) ← effectiveKind `match` argEquiv `runStateT` st
+              , Just coe ← [argEquiv `containsCo` (castedSubst s `substTyAddInScope` varType var)]
               ] →
-              step σ' casts' coe
+              step s coe
           | otherwise →
               bad
                 ( "Malformatted Use constraint:" `hang4` ppr t
@@ -532,7 +523,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
      where
       argEquiv = equivClass (typeKind arg)
       effectiveKind = castedSubst st `substTyAddInScope` varType var
-      step σ' casts' coe = go (extendTvSubstAndInScope σ' var arg, (var, coe) : casts') vars' args'
+      step (σ', casts') coe = go (extendTvSubstAndInScope σ' var arg, (var, coe) : casts') vars' args'
   lookupName spn mdName occ =
     mkModuleNameFS mdName `findImportedModule` NoPkgQual >>= \case
       _ `Found` md → Just <$> md `lookupOrig` mkVarOccFS occ
@@ -563,7 +554,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
   -- traversal first establishes that reducing its type family applications
   -- terminates within the budget.
   boundedNormalise env t =
-    (liftA2 (,) reductionReducedType reductionCoercion $! normaliseType env Nominal t) <$ 1000 `go` t
+    (reductionReducedType &&& reductionCoercion $! normaliseType env Nominal t) <$ 1000 `go` t
    where
     -- Checks that all type family applications reachable from a type reduce
     -- within the given number of steps, returning the remaining budget. Every
@@ -607,16 +598,15 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
   -- separated out: bundling those into an emitted implication can create a
   -- cyclic coercion let-binding. Other wanteds remain in the bundle even when
   -- GHC has inserted a kind cast naming a given coercion variable.
-  (coWanteds, otherWanteds) = (isCoWanted . ctPred) `partition` wanteds
-  isCoWanted p =
+  (coWanteds, otherWanteds) = isCoWanted `partition` wanteds
+  isCoWanted (ctPred → p) =
     hasCoercionHoleTy p
-      || ( any (isCoVarType . varType) (tyCoVarsOfTypeList p)
-             && case p of
-               EqPrimTy _ → True
-               EqTy _ → True
-               HEqTy _ → True
-               _ → False
-         )
+      || any (isCoVarType . varType) (tyCoVarsOfTypeList p)
+        && case p of
+          EqPrimTy _ → True
+          EqTy _ → True
+          HEqTy _ → True
+          _ → False
 
   solveCoWanteds goal openEv allowed lhs' rhs' = do
     let (selExpr, coTy) = ruleWitness goal lhs' rhs'
@@ -652,7 +642,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
     (dictTc, [goal]) = splitTyConApp (exprType dictExpr)
 
   defaultRewrite (ctPred → EqPrimTy tys) =
-    pure (HEqTy tys, (scSel heqClass `mkTyApps` tys `mkApps`) . pure)
+    pure (HEqTy tys, heqWrap tys)
   defaultRewrite ct = pure (ctPred ct, id)
 
   emitGivensWith evBinds0 loc givens0 wanteds0 rewrite =
@@ -876,9 +866,13 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
           oldDom `go` newDom `mplus` go oldRes newRes
       | Just (oldTc, oldTs) ← splitTyConApp_maybe old
       , Just (newTc, newTs) ← splitTyConApp_maybe new =
-          if oldTc == newTc && isInjectiveTyCon oldTc Nominal && oldTs `equalLength` newTs
-            then msum (zipWith go oldTs newTs)
-            else Nothing
+          msum
+            [ r
+            | oldTc == newTc
+            , isInjectiveTyCon oldTc Nominal
+            , oldTs `equalLength` newTs
+            , r ← zipWith go oldTs newTs
+            ]
       | Just (oldF, oldX) ← splitAppTy_maybe old
       , Just (newF, newX) ← splitAppTy_maybe new =
           oldF `go` newF `mplus` go oldX newX
@@ -896,13 +890,13 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
           go oldDom (mkSelCo (SelFun SelArg) co)
             `mplus` go oldRes (mkSelCo (SelFun SelRes) co)
       | Just (oldTc, oldTs) ← splitTyConApp_maybe oldK =
-          if isInjectiveTyCon oldTc Nominal
-            then msum [go oldT (mkSelCo (SelTyCon i Nominal) co) | (i, oldT) ← zip [0 ..] oldTs]
-            else Nothing
+          msum [go oldT (mkSelCo (SelTyCon i Nominal) co) | isInjectiveTyCon oldTc Nominal, (i, oldT) ← zip [0 ..] oldTs]
       | Just (oldF, oldX) ← splitAppTy_maybe oldK
       , Just (coF, coX) ← splitAppCo_maybe co =
           go oldF coF `mplus` go oldX coX
       | otherwise = Nothing
+
+  heqWrap tys = (scSel heqClass `mkTyApps` tys `mkApps`) . pure
 
   ruleWitness goal l r = (selExpr, snd (tcSplitPhiTy (exprType selExpr)))
    where
@@ -913,7 +907,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
   rewriteClassWanted goal openEv l r wanted
     | sourcePred `eqType` target = defaultRewrite wanted
     | isClassPred sourcePred, sameKind target sourcePred = castWanted target id
-    | EqPrimTy targetTys ← target = castWanted (HEqTy targetTys) ((scSel heqClass `mkTyApps` targetTys `mkApps`) . pure)
+    | EqPrimTy targetTys ← target = castWanted (HEqTy targetTys) (heqWrap targetTys)
     | otherwise = defaultRewrite wanted
    where
     sourcePred = ctPred wanted
@@ -960,7 +954,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
     go (inst, coe)
       | t' `EApp` u' ← inst
       , Just (t, u) ← splitAppTy_maybe ty =
-          mkTransCo coe <$> (mkAppCo <$> t' `rec` t <*> u' `rec` u)
+          mkTransCo coe <$> liftA2 mkAppCo (t' `rec` t) (u' `rec` u)
       | c' `ETyCon` ts' ← inst
       , Just (c, ts) ← splitTyConApp_maybe ty
       , c == c'
