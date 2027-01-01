@@ -298,15 +298,25 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                   cachedExpr ← cachedTerm goal
                   openEv ← ruleExpr `caseDictExpr` Var
                   cachedEv ← cachedExpr `caseDictExpr` Var
-                  emitGivensWith
-                    evBinds
-                    ruleLoc
-                    [openEv, cachedEv]
-                    wanteds
-                    case goal of
-                      EqTy [_, lhs', rhs'] → rewriteClassWanted goal lhs' rhs' openEv
-                      HEqTy [_, _, lhs', rhs'] → rewriteClassWanted goal lhs' rhs' openEv
-                      _ → defaultRewrite
+                  let equality = case goal of
+                        EqTy [_, lhs', rhs'] → Just (lhs', rhs')
+                        HEqTy [_, _, lhs', rhs'] → Just (lhs', rhs')
+                        _ → Nothing
+                      rewriteWanted = case equality of
+                        Just (lhs', rhs') → rewriteClassWanted goal lhs' rhs' openEv
+                        Nothing → defaultRewrite
+                      (coWanteds, otherWanteds) = (any (isCoVarType . varType) . tyCoVarsOfTypeList . ctPred) `partition` wanteds
+                  baseResult ← emitGivensWith evBinds ruleLoc [openEv, cachedEv] otherWanteds rewriteWanted
+                  coResults ← case equality of
+                    Nothing → pure []
+                    Just (lhs', rhs') →
+                      [ coCt
+                      | coCt@(ctPred → p@(EqPrimTy _)) ← coWanteds
+                      , EqPrimTy [_, _, l, r] ← [rewritePred lhs' rhs' p]
+                      , l `eqTypeUpToCasts` r
+                      ]
+                        `forM` coEvidence goal lhs' rhs' openEv
+                  pure (coResults `pluginOk` [] `combineResults` baseResult)
               | not (null wanteds)
               , (evs, matchState) ← ruleCts `matchAny` goals `runStateT` ruleState
               , Just args ← [lookupTyVar (castedSubst matchState) `traverse` ruleVars]
@@ -396,25 +406,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                           , EqPrimTy [_, _, l, r] ← [rewritePred lhs' rhs' p]
                           , l `eqTypeUpToCasts` r
                           ]
-                            `forM` \coCt → do
-                              coVar ← freshCo coTy
-                              -- The wanted's predicate may carry a kind cast on one side
-                              -- (e.g. @Foo Int ~# (Ugly Int |> Sym co@) that the rule's own
-                              -- @lhs'@/@rhs'@ do not, so the witness's type is not literally
-                              -- the wanted's. Bridge the two with a plugin-provenance
-                              -- coercion, as 'fixKindsCo' does for kind arguments. The cast
-                              -- lives in the @Case@ body, where @coVar@ is in scope.
-                              pure
-                                ( EvExpr
-                                    ( mkSingleAltCase
-                                        (selExpr `mkApps` [openEv])
-                                        coVar
-                                        DEFAULT
-                                        []
-                                        (Var coVar `mkCast` (PluginProv "constraint-rules" `mkUnivCo` Representational) coTy (ctPred coCt))
-                                    )
-                                , coCt
-                                )
+                            `forM` coEvidence goal lhs' rhs' openEv
                         pure (coResults `pluginOk` [] `combineResults` baseResult)
                 | (ct, _, lhsState) ← lhsMatches
                 , (evs, matchState) ← ruleCts `matchAny` goals `runStateT` lhsState
@@ -605,6 +597,28 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
 
   newNameM = unsafeTcPluginTcM . newName . mkVarOcc
 
+  -- The wanted's predicate may carry a kind cast on one side
+  -- (e.g. @Foo Int ~# (Ugly Int |> Sym co@) that the rule's own
+  -- @lhs'@/@rhs'@ do not, so the witness's type is not literally
+  -- the wanted's. Bridge the two with a plugin-provenance
+  -- coercion, as 'fixKindsCo' does for kind arguments. The cast
+  -- lives in the @Case@ body, where @coVar@ is in scope.
+  coEvidence goal lhs' rhs' openEv coCt = do
+    coVar ← freshCo coTy
+    pure
+      ( EvExpr
+          ( mkSingleAltCase
+              (selExpr `mkApps` [openEv])
+              coVar
+              DEFAULT
+              []
+              (Var coVar `mkCast` (PluginProv "constraint-rules" `mkUnivCo` Representational) coTy (ctPred coCt))
+          )
+      , coCt
+      )
+   where
+    (selExpr, coTy) = ruleWitness goal lhs' rhs'
+
   freshCo ty = (`mkCoVar` ty) <$> newNameM "ruleCo"
 
   -- \| Cast evidence along the coercion its goal was reached by.
@@ -658,12 +672,13 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
   -- Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
   -- mirroring the target rewrite below: the result witnesses
   -- @ty ~# replaceType lhs rhs ty@.
-  rewriteType miss app con cast target hit = go
+  rewriteType miss app con cast prefix target hit = go
    where
     go ty
       | target `eqType` ty = hit
       | Just (inner, kco) ← splitCastTy_maybe ty = cast ty inner kco (go inner)
-      | Just (tc, tys) ← splitTyConApp_maybe ty = con ty tc (go <$> tys)
+      | Just (tc, tys) ← splitTyConApp_maybe ty =
+          fromMaybe (con ty tc (go <$> tys)) (prefix go tc tys)
       | Just (f, x) ← splitAppTy_maybe ty = go f `app` go x
       | otherwise = miss ty
 
@@ -681,22 +696,40 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
         and (zipWith eqTypeUpToCasts ts ts')
     | otherwise = l `eqType` r
 
-  rewritePred =
+  rewritePred target hit =
     rewriteType
       id
       mkAppTy
       ( \orig tc tys →
           (orig `maybe` mkTyConApp tc) (fixWith eqType id (tyConTyVars tc) tys \tvi old → extractKind tvi old . typeKind)
       )
-      \orig inner kco inner' →
-        if inner' `eqType` inner
-          then orig
-          else
-            if typeKind inner' `eqType` typeKind inner
-              then inner' `mkCastTy` kco
-              else orig
+      ( \orig inner kco inner' →
+          if inner' `eqType` inner
+            then orig
+            else
+              if typeKind inner' `eqType` typeKind inner
+                then inner' `mkCastTy` kco
+                else orig
+      )
+      prefix
+      target
+      hit
+   where
+    prefix go tc tys =
+      listToMaybe
+        [ result
+        | k ← reverse [0 .. length tys - 1]
+        , target `eqType` mkTyConApp tc (take k tys)
+        , Just result ← [applyTail go hit (drop k tys)]
+        ]
+    applyTail _ t [] = Just t
+    applyTail go t (x : xs) = do
+      let x' = go x
+      (_, _, dom, _) ← splitFunTy_maybe (typeKind t)
+      guard (typeKind x' `eqType` dom)
+      applyTail go (mkAppTy t x') xs
 
-  rewriteCo =
+  rewriteCo target hit =
     rewriteType
       mkNomReflCo
       mkAppCo
@@ -721,16 +754,36 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                       else (PluginProv "constraint-rules" `mkUnivCo` Nominal) lhsKind rhsKind
             )
       )
-      \orig inner kco innerCo@(coercionRKind → inner') →
-        if inner' `eqType` inner
-          then mkNomReflCo orig
-          else
-            if typeKind inner' `eqType` typeKind inner
-              then
-                mkSymCo (mkGReflRightCo Nominal inner kco)
-                  `mkTransCo` innerCo
-                  `mkTransCo` mkGReflRightCo Nominal inner' kco
-              else mkNomReflCo orig
+      ( \orig inner kco innerCo@(coercionRKind → inner') →
+          if inner' `eqType` inner
+            then mkNomReflCo orig
+            else
+              if typeKind inner' `eqType` typeKind inner
+                then
+                  mkSymCo (mkGReflRightCo Nominal inner kco)
+                    `mkTransCo` innerCo
+                    `mkTransCo` mkGReflRightCo Nominal inner' kco
+                else mkNomReflCo orig
+      )
+      prefix
+      target
+      hit
+   where
+    prefix go tc tys =
+      listToMaybe
+        [ result
+        | k ← reverse [0 .. length tys - 1]
+        , target `eqType` mkTyConApp tc (take k tys)
+        , Just result ← [applyTail go hit (drop k tys)]
+        ]
+    applyTail _ co [] = Just co
+    applyTail go co (x : xs) = do
+      let xCo = go x
+      (_, _, domL, _) ← splitFunTy_maybe (typeKind (coercionLKind co))
+      (_, _, domR, _) ← splitFunTy_maybe (typeKind (coercionRKind co))
+      guard (typeKind (coercionLKind xCo) `eqType` domL)
+      guard (typeKind (coercionRKind xCo) `eqType` domR)
+      applyTail go (mkAppCo co xCo) xs
 
   -- Fix kind arguments within a tycon’s binders while leaving any extra
   -- arguments (from an over-applied type family, say) untouched. A kind argument
