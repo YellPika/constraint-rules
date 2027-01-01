@@ -35,6 +35,7 @@ import Control.Monad.Trans.State
 import Data.Bifunctor
 import Data.Constraint hiding ((***))
 import Data.Either
+import Data.Function (on)
 import Data.IORef
 import Data.List
 import GHC.Core.TyCo.Rep
@@ -402,7 +403,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                         isClassPred source
                           && noWanteds
                           && not (source `eqType` target)
-                          && typeKind target `eqType` typeKind source
+                          && sameKind target source
                       added = if direct then target else goal
                 , not (eqType added `any` cachedTys)
                 ]
@@ -536,6 +537,8 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
     bad m = Nothing <$ atFirst spn (m <+> quotes (ppr mdName))
 
   noWanteds = null wanteds
+
+  sameKind = eqType `on` typeKind
 
   combineResults (TcPluginSolveResult _ solved new) (TcPluginSolveResult _ solved' new') =
     (solved ++ solved') `pluginOk` (new ++ new')
@@ -672,7 +675,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
   -- Lift a nominal equality @co ∷ lhs ~# rhs@ through the structure of @ty@,
   -- mirroring the target rewrite below: the result witnesses
   -- @ty ~# replaceType lhs rhs ty@.
-  rewriteType miss app con cast check target hit = goWith True
+  rewriteType miss app con cast resultKind target hit = goWith True
    where
     goWith aggressive = go
      where
@@ -685,7 +688,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
               | (pre, post) ← drop 1 (reverse (zip (inits tys) (tails tys)))
               , target `eqType` mkTyConApp tc pre
               , Just result ← [foldM ((. go) . app) hit post]
-              , check ty result
+              , resultKind result `eqType` typeKind ty
               ]
               `orElse` con ty tc (go <$> tys) (goWith False <$> tys)
         | Just (f, x) ← splitAppTy_maybe ty = fromMaybe (miss ty) (go f `app` go x)
@@ -734,19 +737,18 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
             (fixPred tc tys `mplus` fixPred tc safeTys)
       )
       castPred
-      (\orig result → typeKind result `eqType` typeKind orig)
+      typeKind
    where
     fixPred tc xs =
       fixWith
         eqType
         id
-        (tyConTyVars tc)
-        (tyConResKind tc)
+        tc
         xs
         (((. typeKind) .) . extractKind)
     castPred aggressive orig inner kco inner'
       | inner' `eqType` inner = orig
-      | typeKind inner' `eqType` typeKind inner = inner' `mkCastTy` kco
+      | sameKind inner' inner = inner' `mkCastTy` kco
       | aggressive, Just kco' ← castKind orig inner inner' = inner' `mkCastTy` kco'
       | otherwise = orig
 
@@ -767,13 +769,11 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
             (fixCoes tc coes `mplus` fixCoes tc safeCoes)
       )
       castCo
-      ( \orig result →
-          typeKind (coercionRKind result) `eqType` typeKind orig
-      )
+      rKind
    where
     castCo aggressive orig inner kco innerCo@(coercionRKind → inner')
       | inner' `eqType` inner = mkNomReflCo orig
-      | typeKind inner' `eqType` typeKind inner = chain kco
+      | sameKind inner' inner = chain kco
       | aggressive, Just kco' ← castKind orig inner inner' = chain kco'
       | otherwise = mkNomReflCo orig
      where
@@ -790,8 +790,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
               && coercionRKind c `eqType` coercionRKind d
         )
         coercionRKind
-        (tyConTyVars tc)
-        (tyConResKind tc)
+        tc
         coes
         \tvi old dependent → do
           lhsKind ← extractKind tvi old (lKind dependent)
@@ -818,27 +817,26 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
   -- Any trailing over-applied arguments must likewise have the kind required by
   -- the rewritten result kind after those recomputed kind arguments are
   -- substituted into it.
-  fixWith eq argType tvs resKind xs f = do
+  fixWith eq argType tc xs f = do
+    let tvs = tyConTyVars tc
+        trailing = length tvs `drop` xs
     ys ←
-      (++ length tvs `drop` xs)
+      (++ trailing)
         <$> tvs `zip` xs `forM` \(tvi, x) →
           case catMaybes [(tvi `f` varType tvj) arg | (tvj, arg) ← tvs `zip` xs, tvj /= tvi] of
             [] → Just x
             c : cs → if eq c `all` cs then Just c else Nothing
     let subst = substTyWith tvs (argType <$> ys)
-        trailingArgsOk kind args =
-          case args of
-            [] → True
-            arg : rest →
-              case splitFunTy_maybe kind of
-                Just (_, _, dom, res) →
-                  typeKind (argType arg) `eqType` dom && trailingArgsOk res rest
-                Nothing → False
+        trailingArgsOk _ [] = True
+        trailingArgsOk kind (arg : rest)
+          | Just (_, _, dom, res) ← splitFunTy_maybe kind =
+              typeKind (argType arg) `eqType` dom && trailingArgsOk res rest
+          | otherwise = False
     if and
       [ typeKind ak `eqType` subst (varType tv)
       | (tv, argType → ak) ← tvs `zip` ys
       ]
-      && trailingArgsOk (subst resKind) (length tvs `drop` ys)
+      && trailingArgsOk (subst (tyConResKind tc)) trailing
       then Just ys
       else Nothing
 
@@ -869,7 +867,7 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
 
   rewriteClassWanted goal openEv l r wanted
     | sourcePred `eqType` target = defaultRewrite wanted
-    | isClassPred sourcePred, typeKind target `eqType` typeKind sourcePred = castWanted target id
+    | isClassPred sourcePred, sameKind target sourcePred = castWanted target id
     | EqPrimTy targetTys ← target = castWanted (HEqTy targetTys) ((scSel heqClass `mkTyApps` targetTys `mkApps`) . pure)
     | otherwise = defaultRewrite wanted
    where
