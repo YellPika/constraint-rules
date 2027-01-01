@@ -345,7 +345,6 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                 ]
               , [ do
                     "Simpl" `applying` σ'
-                    cachedEv ← cachedDict added
                     if direct
                       then do
                         -- Unpack the rule’s evidence and cast the original given’s evidence
@@ -360,21 +359,31 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
                         -- along the rule’s own proof, rather than along an unchecked
                         -- fabricated coercion.
                         coVar ← freshCo coTy
-                        rewrittenExpr ←
-                          ruleExpr `caseDictExpr` \dict →
-                            mkSingleAltCase
-                              (selExpr `mkApps` [Var dict])
-                              coVar
-                              DEFAULT
-                              []
-                              ( ctEvExpr (ctEvidence ct)
-                                  `mkCast` mkSubCo
-                                    ((lhs' `rewriteCo` mkCoVarCo coVar) source)
-                              )
-                        ev ← (evBinds `newGiven` ctLoc ct) target rewrittenExpr
-                        cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
-                        pure ([] `pluginOk` [mkNonCanonical ev, mkNonCanonical cachedGiven])
+                        let co = (lhs' `rewriteCo` mkCoVarCo coVar) source
+                        -- Only add the rewritten given when the lifted coercion
+                        -- actually reaches the rewritten predicate; otherwise the
+                        -- rewriter fell back to reflexivity and the given is left
+                        -- unchanged.
+                        if coercionLKind co `eqType` source
+                          && coercionRKind co `eqType` target
+                          then do
+                            cachedEv ← cachedDict added
+                            rewrittenExpr ←
+                              ruleExpr `caseDictExpr` \dict →
+                                mkSingleAltCase
+                                  (selExpr `mkApps` [Var dict])
+                                  coVar
+                                  DEFAULT
+                                  []
+                                  ( ctEvExpr (ctEvidence ct)
+                                      `mkCast` mkSubCo co
+                                  )
+                            ev ← (evBinds `newGiven` ctLoc ct) target rewrittenExpr
+                            cachedGiven ← newGiven evBinds ruleLoc (exprType cachedEv) cachedEv
+                            pure ([] `pluginOk` [mkNonCanonical ev, mkNonCanonical cachedGiven])
+                          else pure ([] `pluginOk` [])
                       else do
+                        cachedEv ← cachedDict added
                         openEv ← ruleExpr `caseDictExpr` Var
                         baseResult ← emitGivensWith evBinds ruleLoc [openEv, cachedEv] otherWanteds (rewriteClassWanted goal openEv lhs' rhs')
                         -- Wanted evidence that mentions a solver coercion hole cannot be
@@ -891,9 +900,30 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
             `mplus` go oldRes (mkSelCo (SelFun SelRes) co)
       | Just (oldTc, oldTs) ← splitTyConApp_maybe oldK =
           msum [go oldT (mkSelCo (SelTyCon i Nominal) co) | isInjectiveTyCon oldTc Nominal, (i, oldT) ← zip [0 ..] oldTs]
-      | Just (oldF, oldX) ← splitAppTy_maybe oldK
-      , Just (coF, coX) ← splitAppCo_maybe co =
-          go oldF coF `mplus` go oldX coX
+      | Just (oldF, oldX) ← splitAppTy_maybe oldK =
+          ( do
+              (coF, coX) ← splitAppCo_maybe co
+              go oldF coF `mplus` go oldX coX
+          )
+            `mplus` ( do
+                        -- A variable-headed application kind such as @f b@ can be
+                        -- instantiated to an injective constructor application, so the
+                        -- coercion itself is headed by that constructor rather than an
+                        -- @AppCo@. Decompose its rightmost argument through the
+                        -- constructor's injectivity to match @oldK@'s rightmost
+                        -- argument.
+                        let newL = coercionLKind co
+                            newR = coercionRKind co
+                        (newTcL, newTsL) ← splitTyConApp_maybe newL
+                        (newTcR, newTsR) ← splitTyConApp_maybe newR
+                        guard
+                          ( newTcL == newTcR
+                              && isInjectiveTyCon newTcL Nominal
+                              && not (null newTsL)
+                              && newTsL `equalLength` newTsR
+                          )
+                        go oldX (mkSelCo (SelTyCon (length newTsL - 1) Nominal) co)
+                    )
       | otherwise = Nothing
 
   heqWrap tys = (scSel heqClass `mkTyApps` tys `mkApps`) . pure
@@ -915,18 +945,26 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
     (selExpr, coTy) = ruleWitness goal l r
     castWanted ty wrap = do
       coVar ← freshCo coTy
-      pure
-        ( ty
-        , \e →
-            mkSingleAltCase
-              (selExpr `mkApps` [openEv])
-              coVar
-              DEFAULT
-              []
-              ( wrap e
-                  `mkCast` mkSubCo (mkSymCo ((l `rewriteCo` mkCoVarCo coVar) sourcePred))
-              )
-        )
+      let co = (l `rewriteCo` mkCoVarCo coVar) sourcePred
+      -- Keep the rewritten predicate and its coercion in agreement: if the
+      -- coercion rewriter could not reach @target@, leave the original wanted
+      -- unchanged instead of emitting a cast that stops short.
+      if coercionLKind co `eqType` sourcePred
+        && coercionRKind co `eqType` target
+        then
+          pure
+            ( ty
+            , \e →
+                mkSingleAltCase
+                  (selExpr `mkApps` [openEv])
+                  coVar
+                  DEFAULT
+                  []
+                  ( wrap e
+                      `mkCast` mkSubCo (mkSymCo co)
+                  )
+            )
+        else defaultRewrite wanted
 
   pluginOk = TcPluginSolveResult []
 
