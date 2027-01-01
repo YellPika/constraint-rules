@@ -603,7 +603,20 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
 
   newNameM = unsafeTcPluginTcM . newName . mkVarOcc
 
-  (coWanteds, otherWanteds) = (any (isCoVarType . varType) . tyCoVarsOfTypeList . ctPred) `partition` wanteds
+  -- Only equality wanteds and wanteds containing an actual coercion hole are
+  -- separated out: bundling those into an emitted implication can create a
+  -- cyclic coercion let-binding. Other wanteds remain in the bundle even when
+  -- GHC has inserted a kind cast naming a given coercion variable.
+  (coWanteds, otherWanteds) = (isCoWanted . ctPred) `partition` wanteds
+  isCoWanted p =
+    hasCoercionHoleTy p
+      || ( any (isCoVarType . varType) (tyCoVarsOfTypeList p)
+             && case p of
+               EqPrimTy _ → True
+               EqTy _ → True
+               HEqTy _ → True
+               _ → False
+         )
 
   solveCoWanteds goal openEv allowed lhs' rhs' = do
     let (selExpr, coTy) = ruleWitness goal lhs' rhs'
@@ -799,13 +812,15 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
         \tvi old dependent → do
           lhsKind ← extractKind tvi old (lKind dependent)
           rhsKind ← extractKind tvi old (rKind dependent)
-          pure
-            if lhsKind `eqType` rhsKind
-              then mkNomReflCo lhsKind
-              else
-                if getTyVar_maybe old == Just tvi
-                  then mkKindCo dependent
-                  else provCo Nominal lhsKind rhsKind
+          if lhsKind `eqType` rhsKind
+            then Just (mkNomReflCo lhsKind)
+            else do
+              kindCo ← extractKindCo tvi old (mkKindCo dependent)
+              guard
+                ( coercionLKind kindCo `eqType` lhsKind
+                    && coercionRKind kindCo `eqType` rhsKind
+                )
+              pure kindCo
 
   -- Fix kind arguments within a tycon’s binders while preserving any extra
   -- arguments (from an over-applied type family, say). A kind argument must
@@ -848,6 +863,9 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
       else Nothing
 
   -- Extract from @new@ the subkind corresponding to @tv@ in @old@.
+  -- Decomposition only goes through injective constructors (and function
+  -- arrows), so an equality between applications of a non-injective type
+  -- family, such as @K k ~ K a@, never determines @k@.
   extractKind tv = go
    where
     go old new
@@ -856,14 +874,34 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
       | Just (_, _, oldDom, oldRes) ← splitFunTy_maybe old
       , Just (_, _, newDom, newRes) ← splitFunTy_maybe new =
           oldDom `go` newDom `mplus` go oldRes newRes
+      | Just (oldTc, oldTs) ← splitTyConApp_maybe old
+      , Just (newTc, newTs) ← splitTyConApp_maybe new =
+          if oldTc == newTc && isInjectiveTyCon oldTc Nominal && oldTs `equalLength` newTs
+            then msum (zipWith go oldTs newTs)
+            else Nothing
       | Just (oldF, oldX) ← splitAppTy_maybe old
       , Just (newF, newX) ← splitAppTy_maybe new =
           oldF `go` newF `mplus` go oldX newX
-      | Just (oldTc, oldTs) ← splitTyConApp_maybe old
-      , Just (newTc, newTs) ← splitTyConApp_maybe new
-      , oldTc == newTc
-      , oldTs `equalLength` newTs =
-          msum (zipWith go oldTs newTs)
+      | otherwise = Nothing
+
+  -- Extract from a coercion between two instantiations of a kind containing
+  -- @tv@ a coercion between the corresponding instantiations of @tv@. Mirrors
+  -- 'extractKind', decomposing only through injective constructors, so the
+  -- result is derived from @co@ rather than fabricated.
+  extractKindCo tv = go
+   where
+    go oldK co
+      | Just tv == getTyVar_maybe oldK = Just co
+      | Just (_, _, oldDom, oldRes) ← splitFunTy_maybe oldK =
+          go oldDom (mkSelCo (SelFun SelArg) co)
+            `mplus` go oldRes (mkSelCo (SelFun SelRes) co)
+      | Just (oldTc, oldTs) ← splitTyConApp_maybe oldK =
+          if isInjectiveTyCon oldTc Nominal
+            then msum [go oldT (mkSelCo (SelTyCon i Nominal) co) | (i, oldT) ← zip [0 ..] oldTs]
+            else Nothing
+      | Just (oldF, oldX) ← splitAppTy_maybe oldK
+      , Just (coF, coX) ← splitAppCo_maybe co =
+          go oldF coF `mplus` go oldX coX
       | otherwise = Nothing
 
   ruleWitness goal l r = (selExpr, snd (tcSplitPhiTy (exprType selExpr)))
