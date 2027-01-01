@@ -117,6 +117,13 @@ pprRule Rule{..} =
         lhs `SimplGoal` rhs → [ppr lhs, "~", ppr rhs, "(Simpl)"]
     ]
 
+-- | How to reconstruct a kind cast after rewriting its inner type.
+data KindCast
+  = -- | Cast the rewritten inner type to the updated outer kind.
+    Recast Coercion
+  | -- | Drop the outer cast; the rewritten inner type keeps its own kind.
+    DropCast
+
 data RuleGoal
   = -- | The goal a wanted is matched against, paired with a nominal coercion
     -- from the goal as written in the rule's type to the goal to match. The
@@ -708,21 +715,38 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
         and (zipWith eqTypeUpToCasts ts ts')
     | otherwise = l `eqType` r
 
-  -- The kind cast to use after a kind-changing inner rewrite: the outer kind
-  -- follows the inner kind through the same replacement.
+  -- The kind cast to use after a kind-changing inner rewrite: if the outer
+  -- kind mentions the old inner kind, update those occurrences and cast the
+  -- rewritten inner to the updated outer kind. Otherwise the outer cast only
+  -- related two definitionally equal kinds (for example through a closed
+  -- family reduction), so drop it and let the surrounding rewrite recompute
+  -- any kind arguments from the rewritten inner's own kind.
   castKind orig inner inner'
     | oldKind `eqType` newKind = Nothing
-    | otherwise = Just (provCo Nominal newKind newOuter)
+    | Just newOuter ← replaceKind oldKind newKind (typeKind orig) =
+        Just (Recast (provCo Nominal newKind newOuter))
+    | otherwise = Just DropCast
    where
     oldKind = typeKind inner
     newKind = typeKind inner'
-    newOuter = go (typeKind orig)
-    go ty
-      | oldKind `eqType` ty = newKind
-      | Just (ty', kco) ← splitCastTy_maybe ty = go ty' `mkCastTy` kco
-      | Just (tc, tys) ← splitTyConApp_maybe ty = mkTyConApp tc (go <$> tys)
-      | Just (f, x) ← splitAppTy_maybe ty = mkAppTy (go f) (go x)
-      | otherwise = ty
+    replaceKind old new kind0 = do
+      let (kind', found) = go kind0
+      guard found
+      pure kind'
+     where
+      go ty
+        | old `eqType` ty = (new, True)
+        | Just (ty', kco) ← splitCastTy_maybe ty =
+            let (ty'', found) = go ty'
+             in (ty'' `mkCastTy` kco, found)
+        | Just (tc, tys) ← splitTyConApp_maybe ty =
+            let (tys', found) = mapAndUnzip go tys
+             in (mkTyConApp tc tys', or found)
+        | Just (f, x) ← splitAppTy_maybe ty =
+            let (f', foundF) = go f
+                (x', foundX) = go x
+             in (mkAppTy f' x', foundF || foundX)
+        | otherwise = (ty, False)
 
   rewritePred =
     rewriteType
@@ -749,7 +773,11 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
     castPred aggressive orig inner kco inner'
       | inner' `eqType` inner = orig
       | sameKind inner' inner = inner' `mkCastTy` kco
-      | aggressive, Just kco' ← castKind orig inner inner' = inner' `mkCastTy` kco'
+      | aggressive
+      , Just kindCast ← castKind orig inner inner' =
+          case kindCast of
+            Recast kco' → inner' `mkCastTy` kco'
+            DropCast → inner'
       | otherwise = orig
 
   rewriteCo =
@@ -774,13 +802,15 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
     castCo aggressive orig inner kco innerCo@(coercionRKind → inner')
       | inner' `eqType` inner = mkNomReflCo orig
       | sameKind inner' inner = chain kco
-      | aggressive, Just kco' ← castKind orig inner inner' = chain kco'
+      | aggressive
+      , Just kindCast ← castKind orig inner inner' =
+          case kindCast of
+            Recast kco' → chain kco'
+            DropCast → dropCast
       | otherwise = mkNomReflCo orig
      where
-      chain kco' =
-        mkSymCo (gRefl inner kco)
-          `mkTransCo` innerCo
-          `mkTransCo` gRefl inner' kco'
+      chain kco' = dropCast `mkTransCo` gRefl inner' kco'
+      dropCast = mkSymCo (gRefl inner kco) `mkTransCo` innerCo
     lKind = typeKind . coercionLKind
     rKind = typeKind . coercionRKind
     fixCoes tc coes =
@@ -795,10 +825,11 @@ solve (Dict @Definitions, cacheRef, msgsRef) evBinds givens wanteds = do
         \tvi old dependent → do
           lhsKind ← extractKind tvi old (lKind dependent)
           rhsKind ← extractKind tvi old (rKind dependent)
-          pure
-            if lhsKind `eqType` rhsKind
-              then mkNomReflCo lhsKind
-              else provCo Nominal lhsKind rhsKind
+          let kindCo
+                | lhsKind `eqType` rhsKind = mkNomReflCo lhsKind
+                | Just tv ← getTyVar_maybe old, tv == tvi = mkKindCo dependent
+                | otherwise = provCo Nominal lhsKind rhsKind
+          pure kindCo
 
   -- Fix kind arguments within a tycon’s binders while preserving any extra
   -- arguments (from an over-applied type family, say). A kind argument must
