@@ -49,7 +49,7 @@ dropSymbol ∷ (KnownNat n, KnownSymbol a) ⇒ Dict (KnownSymbol (n `Symbol.Drop
 dropSymbol = evidence Symbol.dropSymbol
 
 {-# ANN takeAppendDrop Simpl #-}
-takeAppendDrop ∷ ∀ n a. Dict ((n `Symbol.Take` a Symbol.++ n `Symbol.Drop` a) ~ a)
+takeAppendDrop ∷ ∀ n a. Dict (n `Symbol.Take` a Symbol.++ n `Symbol.Drop` a ~ a)
 takeAppendDrop = Symbol.takeAppendDrop @n
 
 {-# ANN lengthSymbol Intro #-}
@@ -102,7 +102,7 @@ lengthTake ∷ ∀ n a. Dict (Symbol.Length (n `Symbol.Take` a) <= n)
 lengthTake = Symbol.lengthTake @n @a
 
 {-# ANN lengthDrop Intro #-}
-lengthDrop ∷ ∀ n a. Dict (Symbol.Length a <= (Symbol.Length (n `Symbol.Drop` a) + n))
+lengthDrop ∷ ∀ n a. Dict (Symbol.Length a <= Symbol.Length (n `Symbol.Drop` a) + n)
 lengthDrop = Symbol.lengthDrop @n @a
 
 {-# ANN dropDrop Simpl #-}
@@ -110,5 +110,5 @@ dropDrop ∷ Dict (n `Symbol.Drop` (m `Symbol.Drop` a) ~ (n + m) `Symbol.Drop` a
 dropDrop = Symbol.dropDrop
 
 {-# ANN takeTake Simpl #-}
-takeTake ∷ Dict (n `Symbol.Take` (m `Symbol.Take` a) ~ (n `Min` m) `Symbol.Take` a)
+takeTake ∷ Dict (n `Symbol.Take` (m `Symbol.Take` a) ~ n `Min` m `Symbol.Take` a)
 takeTake = Symbol.takeTake
